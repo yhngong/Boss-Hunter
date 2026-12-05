@@ -133,10 +133,17 @@ window.addEventListener(
 
 window.addEventListener('pointerup', () => {
   isArenaBladeHeld = false;
+  engine.endBladeHold();
 });
 
 window.addEventListener('pointercancel', () => {
   isArenaBladeHeld = false;
+  engine.endBladeHold();
+});
+
+window.addEventListener('blur', () => {
+  isArenaBladeHeld = false;
+  engine.endBladeHold();
 });
 
 window.addEventListener('pointerdown', (e) => {
@@ -156,7 +163,8 @@ arenaCanvas.addEventListener('pointerdown', (e) => {
   }
   e.preventDefault();
   isArenaBladeHeld = true;
-  engine.updateCursor(e.clientX, e.clientY, false);
+  engine.beginBladeHold(e.clientX, e.clientY);
+  engine.updateCursor(e.clientX, e.clientY, true);
   engine.performClickSlash(e.clientX, e.clientY);
 });
 

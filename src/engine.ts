@@ -110,6 +110,12 @@ export class GameEngine {
   public swingIsFinisher = false;
   private swipeCooldown = 0;
 
+  // Held wide-curve big attack gesture state
+  public isBladeHeld = false;
+  public heldCurvePoints: Array<{ x: number; y: number; time: number }> = [];
+  public curveChargeProgress = 0;
+  public wideCurveCooldown = 0;
+
   // Timers & accumulators
   private dpsSlashAccum = 0;
   private phantomSlashAccum = 0;
@@ -578,6 +584,19 @@ export class GameEngine {
   // COMBAT: CLICK SLASH, WEAK SPOTS, SPIRIT SLASHES & DEATH
   // =========================================================================
 
+  public beginBladeHold(x: number, y: number): void {
+    this.isBladeHeld = true;
+    const now = performance.now() / 1000;
+    this.heldCurvePoints = [{ x, y, time: now }];
+    this.curveChargeProgress = 0;
+  }
+
+  public endBladeHold(): void {
+    this.isBladeHeld = false;
+    this.heldCurvePoints = [];
+    this.curveChargeProgress = 0;
+  }
+
   public updateCursor(x: number, y: number, isBladeHeld = false): void {
     const prevX = this.cursorX;
     const prevY = this.cursorY;
@@ -586,11 +605,12 @@ export class GameEngine {
     this.cursorX = x;
     this.cursorY = y;
     this.cursorVisible = true;
+    this.isBladeHeld = isBladeHeld;
 
     const last = this.cursorTrail[this.cursorTrail.length - 1];
     if (!last || Math.hypot(x - last.x, y - last.y) > 4) {
       this.cursorTrail.push({ x, y, age: 0 });
-      if (this.cursorTrail.length > 22) {
+      if (this.cursorTrail.length > 16) {
         this.cursorTrail.shift();
       }
     }
@@ -598,15 +618,267 @@ export class GameEngine {
     // Hovering your pixel sword cursor near dropped coins collects/vacuums them!
     this.collectCoinsNear(x, y, 64);
 
-    // Hold-and-whip swipe slashing across the arena!
-    if (isBladeHeld && this.swipeCooldown <= 0 && x < this.arena.width) {
-      const distMoved = Math.hypot(x - prevX, y - prevY);
-      if (distMoved >= 38) {
-        this.swipeCooldown = 0.155;
-        const swipeAngle = Math.atan2(y - prevY, x - prevX);
-        this.performClickSlash(x, y, swipeAngle);
+    if (!isBladeHeld || x >= this.arena.width) {
+      if (!isBladeHeld && this.heldCurvePoints.length > 0) {
+        this.endBladeHold();
+      }
+      return;
+    }
+
+    // 1. Track held pointer path to detect a Wide Curve Big Attack!
+    const now = performance.now() / 1000;
+    while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.58) {
+      this.heldCurvePoints.shift();
+    }
+    const lastCurvePt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
+    if (!lastCurvePt || Math.hypot(x - lastCurvePt.x, y - lastCurvePt.y) >= 10) {
+      this.heldCurvePoints.push({ x, y, time: now });
+      if (this.heldCurvePoints.length > 42) {
+        this.heldCurvePoints.shift();
       }
     }
+
+    if (this.evaluateHeldWideCurve(now)) {
+      return;
+    }
+
+    // 2. Light straight-drag slashes only when dragging directly across the monster (not curving around it)
+    if (this.swipeCooldown <= 0 && this.curveChargeProgress < 0.28) {
+      const distMoved = Math.hypot(x - prevX, y - prevY);
+      const distToMonster = Math.hypot(x - this.monster.x, y - this.monster.y);
+      const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 42;
+      if (distMoved >= 40 && distToMonster <= hitReach) {
+        this.swipeCooldown = 0.19;
+        const swipeAngle = Math.atan2(y - prevY, x - prevX);
+        this.performClickSlash(x, y, swipeAngle, 0.75);
+      }
+    }
+  }
+
+  private evaluateHeldWideCurve(now: number): boolean {
+    const pts = this.heldCurvePoints;
+    if (pts.length < 6) {
+      this.curveChargeProgress = 0;
+      return false;
+    }
+
+    let bestProgress = 0;
+    let bestStartIdx = -1;
+    let bestDiag = 0;
+
+    for (let s = 0; s <= pts.length - 6; s++) {
+      let subLen = 0;
+      let minX = pts[s].x;
+      let maxX = pts[s].x;
+      let minY = pts[s].y;
+      let maxY = pts[s].y;
+      let area2 = 0;
+      let netTurn = 0;
+      let absTurn = 0;
+      let sharpKinks = 0;
+
+      for (let i = s; i < pts.length; i++) {
+        const cur = pts[i];
+        if (cur.x < minX) minX = cur.x;
+        if (cur.x > maxX) maxX = cur.x;
+        if (cur.y < minY) minY = cur.y;
+        if (cur.y > maxY) maxY = cur.y;
+
+        const nxt = i + 1 < pts.length ? pts[i + 1] : pts[s];
+        area2 += cur.x * nxt.y - nxt.x * cur.y;
+
+        if (i > s) {
+          subLen += Math.hypot(cur.x - pts[i - 1].x, cur.y - pts[i - 1].y);
+        }
+        if (i > s && i + 1 < pts.length) {
+          const vx1 = cur.x - pts[i - 1].x;
+          const vy1 = cur.y - pts[i - 1].y;
+          const vx2 = pts[i + 1].x - cur.x;
+          const vy2 = pts[i + 1].y - cur.y;
+          const dTheta = Math.atan2(vx1 * vy2 - vy1 * vx2, vx1 * vx2 + vy1 * vy2);
+          if (Math.abs(dTheta) > 2.35) sharpKinks++;
+          netTurn += dTheta;
+          absTurn += Math.abs(dTheta);
+        }
+      }
+
+      if (sharpKinks > 1) continue;
+      const coherence = absTurn > 0.001 ? Math.abs(netTurn) / absTurn : 0;
+      if (coherence < 0.48) continue;
+
+      const subDiag = Math.hypot(maxX - minX, maxY - minY);
+      const absArea = Math.abs(area2) * 0.5;
+
+      const pLen = subLen / 195;
+      const pDiag = subDiag / 135;
+      const pArea = absArea / 4400;
+      const pTurn = Math.abs(netTurn) / 0.85;
+      const progress = Math.min(1, Math.min(pLen, pDiag, pArea, pTurn));
+
+      if (progress > bestProgress) {
+        bestProgress = progress;
+        bestStartIdx = s;
+        bestDiag = subDiag;
+      }
+    }
+
+    this.curveChargeProgress = this.wideCurveCooldown > 0 ? 0 : bestProgress;
+
+    if (bestProgress >= 1 && bestStartIdx >= 0 && this.wideCurveCooldown <= 0) {
+      const arcSlice = pts.slice(bestStartIdx).map((p) => ({ x: p.x, y: p.y }));
+      const last = pts[pts.length - 1];
+      this.wideCurveCooldown = 0.72;
+      this.heldCurvePoints = [{ x: last.x, y: last.y, time: now }];
+      this.curveChargeProgress = 0;
+      this.performWideCurveAttack(arcSlice, bestDiag);
+      return true;
+    }
+
+    return false;
+  }
+
+  private performWideCurveAttack(
+    curvePts: Array<{ x: number; y: number }>,
+    curveSpan: number
+  ): void {
+    const skin = this.getEquippedSwordSkin();
+    const first = curvePts[0];
+    const last = curvePts[curvePts.length - 1];
+
+    let cx = 0;
+    let cy = 0;
+    for (const p of curvePts) {
+      cx += p.x;
+      cy += p.y;
+    }
+    cx /= curvePts.length;
+    cy /= curvePts.length;
+
+    const chordDx = last.x - first.x;
+    const chordDy = last.y - first.y;
+    const sweepAngle =
+      Math.hypot(chordDx, chordDy) > 24
+        ? Math.atan2(chordDy, chordDx)
+        : Math.atan2(last.y - cy, last.x - cx) + Math.PI * 0.5;
+
+    this.triggerCursorSwing(true, true);
+
+    // Check generous wide-arc cleave reach against the Boss!
+    let minPathDist = Infinity;
+    for (const p of curvePts) {
+      const d = Math.hypot(p.x - this.monster.x, p.y - this.monster.y);
+      if (d < minPathDist) minPathDist = d;
+    }
+    const centerDist = Math.hypot(cx - this.monster.x, cy - this.monster.y);
+    const monsterBodyR = this.arena.monsterRadius * this.monster.scale;
+    const hitsMonster =
+      minPathDist <= monsterBodyR * 1.35 + 115 ||
+      centerDist <= curveSpan * 0.68 + monsterBodyR;
+
+    const waveX = hitsMonster ? (this.monster.x * 0.65 + cx * 0.35) : cx;
+    const waveY = hitsMonster ? (this.monster.y * 0.65 + cy * 0.35) : cy;
+
+    // Unleash ONE colossal, deep-bowed Grand Crescent Wave matching your sweep!
+    this.slashArcs.push({
+      x: waveX,
+      y: waveY,
+      angle: sweepAngle,
+      length: Math.max(290, this.arena.monsterRadius * 3.35),
+      thickness: 28,
+      color: skin.slashColor,
+      glow: skin.slashGlow,
+      isCrit: true,
+      isWeakSpot: false,
+      isSpirit: false,
+      isHeavenly: false,
+      isGrandCurve: true,
+      life: 0,
+      maxLife: 0.19,
+    });
+
+    if (!hitsMonster) {
+      sound.playWideCurveSlash(false);
+      this.spawnHitParticles(last.x, last.y, skin.slashColor, 12);
+      return;
+    }
+
+    this.state.stats.totalSlashes += 1;
+    this.comboCount += 2;
+    this.comboTimer = 2.6;
+
+    // Check if the wide curve swept across an active Weak Spot!
+    let hitWeakSpot = false;
+    const ws = this.monster.weakSpot;
+    if (ws) {
+      const wsX = this.monster.x + ws.offsetX * this.arena.monsterRadius;
+      const wsY = this.monster.y + ws.offsetY * this.arena.monsterRadius;
+      for (const p of curvePts) {
+        if (Math.hypot(p.x - wsX, p.y - wsY) <= ws.radius + 68) {
+          hitWeakSpot = true;
+          break;
+        }
+      }
+      if (hitWeakSpot) {
+        this.monster.weakSpot = null;
+        this.state.stats.weakSpotsHit += 1;
+        const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
+        this.weakSpotCooldown = radarActive ? 0.5 : 2.6 + Math.random() * 1.4;
+      }
+    }
+
+    const isCrit = hitWeakSpot || Math.random() < Math.min(0.95, this.getCritChance() + 0.15);
+    if (isCrit) {
+      this.state.stats.totalCrits += 1;
+    }
+
+    if (this.feverRemaining <= 0) {
+      const gain = hitWeakSpot ? 20 : 12;
+      this.feverCharge = Math.min(100, this.feverCharge + gain);
+      if (this.feverCharge >= 100) {
+        this.feverCharge = 0;
+        this.feverRemaining = this.feverMaxDuration;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+        sound.playFeverTrigger();
+        this.showBanner('BLADE FEVER', '1.45X DAMAGE + TWIN OVERDRIVE SLASHES', '#d8d2c2', 1.7);
+      }
+    }
+
+    const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
+    let dmg = this.getSlashDamage() * 3.2 * this.getComboMultiplier() * feverMult;
+    if (isCrit) {
+      dmg *= this.getCritMultiplier();
+    }
+    if (hitWeakSpot) {
+      dmg *= this.getWeakSpotMultiplier();
+    }
+    dmg = Math.max(2, Math.round(dmg));
+
+    const hitX = this.monster.x;
+    const hitY = this.monster.y;
+
+    sound.playWideCurveSlash(true);
+    this.triggerSingleImpactFrame(hitX, hitY, sweepAngle, true);
+
+    if (this.monster.inAir) {
+      this.monster.vy = Math.min(this.monster.vy, -210);
+    }
+
+    this.monster.wounds.push({
+      offsetX: 0,
+      offsetY: 0,
+      angle: sweepAngle,
+      length: 68,
+      color: skin.slashColor,
+      life: 0,
+      maxLife: 0.24,
+    });
+    if (this.monster.wounds.length > 8) {
+      this.monster.wounds.shift();
+    }
+
+    this.spawnHitParticles(hitX, hitY, skin.slashColor, 24);
+    this.applyDamageToMonster(dmg, hitX, hitY, true, hitWeakSpot, sweepAngle, true, true);
+    this.markUiDirty();
   }
 
   public triggerCursorSwing(isCrit = false, isFinisher = false): void {
@@ -662,7 +934,12 @@ export class GameEngine {
     }
   }
 
-  public performClickSlash(arenaX: number, arenaY: number, customAngle?: number): void {
+  public performClickSlash(
+    arenaX: number,
+    arenaY: number,
+    customAngle?: number,
+    damageScale = 1
+  ): void {
     const skin = this.getEquippedSwordSkin();
     const baseAngle =
       customAngle !== undefined
@@ -678,7 +955,7 @@ export class GameEngine {
     const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 42;
 
     if (distToMonster > hitReach) {
-      // Air Whiff! Swing your little sword and draw an air-slice crescent without hitting the distant monster
+      // Air Whiff! Swing your little sword and draw a quick fading air-slice crescent
       this.triggerCursorSwing(false, false);
       sound.playWhiff();
       this.slashArcs.push({
@@ -694,7 +971,7 @@ export class GameEngine {
         isSpirit: true,
         isHeavenly: false,
         life: 0,
-        maxLife: 0.14,
+        maxLife: 0.095,
       });
       return;
     }
@@ -743,7 +1020,8 @@ export class GameEngine {
     const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
     const finisherMult = isFinisher ? 1.45 : 1.0;
 
-    let dmg = this.getSlashDamage() * this.getComboMultiplier() * feverMult * finisherMult;
+    let dmg =
+      this.getSlashDamage() * damageScale * this.getComboMultiplier() * feverMult * finisherMult;
     if (isCrit) {
       dmg *= this.getCritMultiplier();
     }
@@ -759,16 +1037,16 @@ export class GameEngine {
     const feverActive = this.feverRemaining > 0;
 
     const arcLength =
-      (isCrit ? 205 : 156) *
-      (berserkActive || feverActive ? 1.25 : 1) *
-      (hitWeakSpot || isFinisher ? 1.2 : 1);
+      (isCrit ? 195 : 148) *
+      (berserkActive || feverActive ? 1.2 : 1) *
+      (hitWeakSpot || isFinisher ? 1.15 : 1);
 
     this.slashArcs.push({
       x: arenaX,
       y: arenaY,
       angle: baseAngle,
       length: arcLength,
-      thickness: isCrit ? 16 : 11,
+      thickness: isCrit ? 15 : 10,
       color: skin.slashColor,
       glow: skin.slashGlow,
       isCrit,
@@ -776,7 +1054,7 @@ export class GameEngine {
       isSpirit: false,
       isHeavenly: false,
       life: 0,
-      maxLife: isCrit ? 0.25 : 0.18,
+      maxLife: isCrit ? 0.13 : 0.095,
     });
 
     // Twin X-Cleave on Weak Spot, 5th-Hit Finisher, or Blade Fever (all matching equipped sword color!)
@@ -785,8 +1063,8 @@ export class GameEngine {
         x: arenaX,
         y: arenaY,
         angle: baseAngle + (hitWeakSpot || isFinisher ? Math.PI * 0.5 : 0.42),
-        length: arcLength * 0.94,
-        thickness: 13,
+        length: arcLength * 0.92,
+        thickness: 12,
         color: skin.slashColor,
         glow: skin.slashGlow,
         isCrit: true,
@@ -794,7 +1072,7 @@ export class GameEngine {
         isSpirit: false,
         isHeavenly: false,
         life: 0,
-        maxLife: 0.26,
+        maxLife: 0.135,
       });
     }
 
@@ -822,10 +1100,10 @@ export class GameEngine {
       offsetX: (hitX - this.monster.x) / Math.max(1, this.arena.monsterRadius),
       offsetY: (hitY - this.monster.y) / Math.max(1, this.arena.monsterRadius),
       angle: baseAngle,
-      length: isCrit ? 58 : 42,
+      length: isCrit ? 52 : 38,
       color: skin.slashColor,
       life: 0,
-      maxLife: 0.55,
+      maxLife: 0.2,
     });
     if (this.monster.wounds.length > 8) {
       this.monster.wounds.shift();
@@ -1266,7 +1544,7 @@ export class GameEngine {
         isSpirit: false,
         isHeavenly: true,
         life: 0,
-        maxLife: 0.38,
+        maxLife: 0.2,
       });
       this.spawnHitParticles(mx, my, skin.slashColor, 28);
       this.applyDamageToMonster(dmg, mx, my - 18, true, false, -Math.PI * 0.5);
@@ -1614,15 +1892,25 @@ export class GameEngine {
 
     // Cursor swing, swipe cooldown & trail always stay responsive even during hit-stop!
     this.swipeCooldown = Math.max(0, this.swipeCooldown - rawDt);
+    this.wideCurveCooldown = Math.max(0, this.wideCurveCooldown - rawDt);
     this.impactCooldown = Math.max(0, this.impactCooldown - rawDt);
     if (this.swingProgress < 1) {
-      const swingDuration = this.swingIsFinisher ? 0.16 : 0.115;
+      const swingDuration = this.swingIsFinisher ? 0.15 : 0.1;
       this.swingProgress = Math.min(1, this.swingProgress + rawDt / swingDuration);
     }
     for (let i = this.cursorTrail.length - 1; i >= 0; i--) {
       this.cursorTrail[i].age += rawDt;
-      if (this.cursorTrail[i].age > 0.15) {
+      if (this.cursorTrail[i].age > 0.1) {
         this.cursorTrail.splice(i, 1);
+      }
+    }
+    if (this.isBladeHeld && this.heldCurvePoints.length > 0) {
+      const now = performance.now() / 1000;
+      while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.58) {
+        this.heldCurvePoints.shift();
+      }
+      if (this.heldCurvePoints.length < 6) {
+        this.curveChargeProgress = Math.max(0, this.curveChargeProgress - rawDt * 4);
       }
     }
 
@@ -1708,7 +1996,7 @@ export class GameEngine {
           isSpirit: true,
           isHeavenly: false,
           life: 0,
-          maxLife: 0.16,
+          maxLife: 0.1,
         });
         this.applyDamageToMonster(dmg, ox, oy, false, false, ang, true);
       }
@@ -1742,7 +2030,7 @@ export class GameEngine {
             isSpirit: true,
             isHeavenly: false,
             life: 0,
-            maxLife: 0.15,
+            maxLife: 0.1,
           });
         }
         this.applyDamageToMonster(tickDmg, ox, oy, false, false, ang, false);

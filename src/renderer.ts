@@ -323,21 +323,24 @@ export class GameRenderer {
       ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
       ctx.restore();
 
-      // Sizzling glowing sword cut scars across the monster's hide!
+      // Sizzling glowing sword cut scars across the monster's hide (quick smooth fade!)
       for (const wd of m.wounds) {
         const wt = wd.life / wd.maxLife;
         if (wt >= 1) continue;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.pow(1 - wt, 1.25));
         const wx = Math.round(drawPx + wd.offsetX * mr);
         const wy = Math.round(drawPy + wd.offsetY * mr);
-        const half = Math.max(3, Math.round(((wd.length / PIXEL_SCALE) * (1 - wt * 0.4)) / 2));
+        const half = Math.max(2, Math.round(((wd.length / PIXEL_SCALE) * (1 - wt * 0.45)) / 2));
         const ca = Math.cos(wd.angle);
         const sa = Math.sin(wd.angle);
         for (let s = -half; s <= half; s++) {
           const sx = Math.round(wx + s * ca);
           const sy = Math.round(wy + s * sa);
-          ctx.fillStyle = Math.abs(s) < half * 0.45 && wt < 0.4 ? '#FFFFFF' : wd.color;
+          ctx.fillStyle = Math.abs(s) < half * 0.45 && wt < 0.35 ? '#FFFFFF' : wd.color;
           ctx.fillRect(sx, sy, 1, 1);
         }
+        ctx.restore();
       }
 
       // 6. Pixel Weak-Spot Crosshair Reticle!
@@ -379,6 +382,15 @@ export class GameRenderer {
         ctx.fillStyle = p.color;
         ctx.fillRect(px, py, sz, sz);
       }
+    }
+
+    // 8b. Live Held Wide-Curve Charge Ribbon (shows your wide curve building up!)
+    if (
+      this.engine.isBladeHeld &&
+      this.engine.curveChargeProgress > 0.14 &&
+      this.engine.heldCurvePoints.length >= 3
+    ) {
+      this.drawHeldCurveChargeRibbon(ctx);
     }
 
     // 9. Pixel-Snapped Crescent Slash Arcs!
@@ -751,21 +763,66 @@ export class GameRenderer {
     }
   }
 
+  private drawHeldCurveChargeRibbon(ctx: CanvasRenderingContext2D): void {
+    const pts = this.engine.heldCurvePoints;
+    const prog = this.engine.curveChargeProgress;
+    const skin = this.engine.getEquippedSwordSkin();
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.9, 0.25 + prog * 0.65);
+    const maxThick = prog > 0.72 ? 3 : prog > 0.4 ? 2 : 1;
+
+    for (let i = 1; i < pts.length; i++) {
+      const u = i / (pts.length - 1);
+      const p0 = pts[i - 1];
+      const p1 = pts[i];
+      const x0 = p0.x / PIXEL_SCALE;
+      const y0 = p0.y / PIXEL_SCALE;
+      const x1 = p1.x / PIXEL_SCALE;
+      const y1 = p1.y / PIXEL_SCALE;
+      const segSteps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+      const sz = Math.max(1, Math.round(maxThick * u));
+
+      for (let s = 0; s <= segSteps; s++) {
+        const px = Math.round(x0 + ((x1 - x0) * s) / segSteps);
+        const py = Math.round(y0 + ((y1 - y0) * s) / segSteps);
+        ctx.fillStyle = u > 0.78 && prog > 0.55 ? '#FFFFFF' : u > 0.4 ? skin.slashColor : skin.slashGlow;
+        ctx.fillRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
+      }
+    }
+    ctx.restore();
+  }
+
   private drawPixelSlashArc(ctx: CanvasRenderingContext2D, arc: SlashArc): void {
     const t = arc.life / arc.maxLife;
     if (t >= 1) return;
 
+    const alpha = Math.max(0, Math.pow(1 - t, 1.35));
+    if (alpha <= 0.02) return;
+
     const cx = Math.round(arc.x / PIXEL_SCALE);
     const cy = Math.round(arc.y / PIXEL_SCALE);
     const halfLen = Math.round((arc.length / PIXEL_SCALE) * 0.5);
-    const bow = Math.round((arc.isHeavenly ? 10 : arc.length * 0.2) / PIXEL_SCALE);
-    const maxThick = Math.max(1, Math.round((arc.thickness / PIXEL_SCALE) * (1 - t * 0.55)));
+    const bow = Math.round(
+      (arc.isHeavenly ? 10 : arc.isGrandCurve ? arc.length * 0.34 : arc.length * 0.2) / PIXEL_SCALE
+    );
+    const maxThick = Math.max(1, Math.round((arc.thickness / PIXEL_SCALE) * (1 - t * 0.68)));
+
+    // Sweeping tail erosion + forward wave surge as the slash fades out!
+    const tailCut = -1 + Math.max(0, (t - 0.1) / 0.9) * (arc.isGrandCurve ? 0.85 : 1.1);
+    const forwardDrift = t * (arc.isGrandCurve ? 6.5 : 2.2);
 
     const cos = Math.cos(arc.angle);
     const sin = Math.sin(arc.angle);
-
     const steps = Math.max(16, halfLen * 2);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
     for (let pass = 0; pass < 4; pass++) {
+      if (pass === 0 && t > 0.65) continue;
+      if (pass === 3 && t > 0.38) continue;
+
       ctx.fillStyle =
         pass === 0
           ? OUTLINE
@@ -774,28 +831,37 @@ export class GameRenderer {
             : pass === 2
               ? arc.color
               : '#FFFFFF';
+
       for (let i = 0; i <= steps; i++) {
         const u = (i / steps) * 2 - 1; // -1 .. +1
-        if (pass === 3 && Math.abs(u) > 0.78) continue;
+        if (u < tailCut) continue;
+        if (pass === 3 && Math.abs(u) > 0.75) continue;
+        if (t > 0.58 && pass <= 1 && i % 2 === 1) continue;
 
-        const taper = 1 - u * u;
+        const taper = Math.max(0, 1 - u * u);
+        const tailFade = Math.min(1, (u - tailCut) / Math.max(0.18, 1 - tailCut));
+        const effTaper = taper * tailFade;
+        if (effTaper <= 0.04) continue;
+
         const lx = u * halfLen;
-        const ly = -taper * bow;
+        const ly = -taper * bow - forwardDrift;
 
         const wx = Math.round(cx + lx * cos - ly * sin);
         const wy = Math.round(cy + lx * sin + ly * cos);
         const sz =
           pass === 0
-            ? Math.max(2, Math.ceil(maxThick * taper) + 3)
+            ? Math.max(1, Math.ceil(maxThick * effTaper) + 2)
             : pass === 1
-              ? Math.max(2, Math.ceil(maxThick * taper) + 1)
+              ? Math.max(1, Math.ceil(maxThick * effTaper) + 1)
               : pass === 2
-                ? Math.max(1, Math.ceil(maxThick * taper))
-                : Math.max(1, Math.floor(maxThick * taper * 0.55));
+                ? Math.max(1, Math.ceil(maxThick * effTaper))
+                : Math.max(1, Math.floor(maxThick * effTaper * 0.55));
         const off = Math.floor(sz / 2);
         ctx.fillRect(wx - off, wy - off, sz, sz);
       }
     }
+
+    ctx.restore();
   }
 
   private drawPixelCoin(
@@ -843,17 +909,20 @@ export class GameRenderer {
     const tipPx = Math.round(this.engine.cursorX / PIXEL_SCALE);
     const tipPy = Math.round(this.engine.cursorY / PIXEL_SCALE);
 
-    // 1. Pixel-Block Ribbon Trail following the sword tip!
+    // 1. Pixel-Block Ribbon Trail following the sword tip (with smooth quick fade)!
     const fever = this.engine.isFeverActive();
     const trail = this.engine.cursorTrail;
     for (let i = 0; i < trail.length; i++) {
       const pt = trail[i];
-      if (pt.age > 0.14) continue;
+      if (pt.age > 0.1) continue;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - pt.age / 0.1);
       const tx = Math.round(pt.x / PIXEL_SCALE);
       const ty = Math.round(pt.y / PIXEL_SCALE);
-      const sz = pt.age < 0.055 ? (fever ? 3 : 2) : 1;
-      ctx.fillStyle = pt.age < 0.04 ? '#FFFFFF' : skin.slashColor;
+      const sz = pt.age < 0.04 ? (fever ? 3 : 2) : 1;
+      ctx.fillStyle = pt.age < 0.03 ? '#FFFFFF' : skin.slashColor;
       ctx.fillRect(tx, ty, sz, sz);
+      ctx.restore();
     }
 
     // 2. Render 24x24 Pixel Sword Sprite + Afterimage Ghosts!

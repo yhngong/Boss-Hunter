@@ -219,6 +219,7 @@ export interface SlashArc {
   isWeakSpot: boolean;
   isSpirit: boolean;
   isHeavenly: boolean;
+  isGrandCurve?: boolean;
   life: number;
   maxLife: number;
 }

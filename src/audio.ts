@@ -167,6 +167,71 @@ class SoundSynth {
     noise.start(now);
   }
 
+  public playWideCurveSlash(hitMonster: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.lastSlashTime = now;
+
+    // 1. Deep sweeping wind-arc whoosh
+    const dur = 0.22;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const u = i / bufferSize;
+      const env = Math.sin(u * Math.PI) * (1 - u * 0.45);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(680, now);
+    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.08);
+    filter.frequency.exponentialRampToValueAtTime(420, now + dur);
+    filter.Q.value = 2.1;
+
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(hitMonster ? 0.26 : 0.16, now);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(wGain);
+    wGain.connect(this.out()!);
+    noise.start(now);
+
+    // 2. Heavy sub-bass cleave impact + steel resonance
+    if (hitMonster) {
+      const sub = ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(185, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+      const subGain = ctx.createGain();
+      subGain.gain.setValueAtTime(0.28, now);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      sub.connect(subGain);
+      subGain.connect(this.out()!);
+      sub.start(now);
+      sub.stop(now + 0.18);
+
+      [587.33, 880].forEach((freq, i) => {
+        const ring = ctx.createOscillator();
+        ring.type = 'sawtooth';
+        const t = now + i * 0.028;
+        ring.frequency.setValueAtTime(freq, t);
+        ring.frequency.exponentialRampToValueAtTime(freq * 0.48, t + 0.16);
+        const rGain = ctx.createGain();
+        rGain.gain.setValueAtTime(0.12, t);
+        rGain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+        ring.connect(rGain);
+        rGain.connect(this.out()!);
+        ring.start(t);
+        ring.stop(t + 0.18);
+      });
+    }
+  }
+
   public playArmorBreak(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

@@ -1614,6 +1614,7 @@ const monsterSpriteCache = new Map<
     frames: [HTMLCanvasElement, HTMLCanvasElement];
     hurt: HTMLCanvasElement;
     flash: [HTMLCanvasElement, HTMLCanvasElement];
+    dark: HTMLCanvasElement;
   }
 >();
 
@@ -1621,6 +1622,7 @@ export function getMonsterPixelSprites(m: MonsterInstance): {
   frames: [HTMLCanvasElement, HTMLCanvasElement];
   hurt: HTMLCanvasElement;
   flash: [HTMLCanvasElement, HTMLCanvasElement];
+  dark: HTMLCanvasElement;
 } {
   const key = `${m.archetype}|${m.primaryColor}|${m.secondaryColor}|${m.eyeColor}|${m.isBoss ? 1 : 0}|${m.isMajorBoss ? 1 : 0}`;
   const cached = monsterSpriteCache.get(key);
@@ -1657,6 +1659,7 @@ export function getMonsterPixelSprites(m: MonsterInstance): {
     frames: [f0, f1] as [HTMLCanvasElement, HTMLCanvasElement],
     hurt,
     flash: [makeFlashSprite(f0), makeFlashSprite(f1)] as [HTMLCanvasElement, HTMLCanvasElement],
+    dark: makeFlashSprite(f0, '#090710'),
   };
   monsterSpriteCache.set(key, pack);
   return pack;

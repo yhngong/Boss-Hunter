@@ -49,6 +49,9 @@ export interface ImpactFrameEvent {
   y: number;
   angle: number;
   heavy: boolean;
+  elapsed: number;
+  duration: number;
+  minFramesLeft: number;
   monster: MonsterInstance;
 }
 
@@ -81,10 +84,9 @@ export class GameEngine {
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
 
-  // Screen shake & exact single-frame impact frames!
+  // Screen shake & multi-frame sakuga impact frames!
   public shakeIntensity = 0;
-  public hitStopFrames = 0;
-  private pendingImpactFrame: ImpactFrameEvent | null = null;
+  private activeImpactFrame: ImpactFrameEvent | null = null;
   private impactCooldown = 0;
 
   // Combo & Blade Fever Overdrive state
@@ -630,22 +632,34 @@ export class GameEngine {
     snapshot?: MonsterInstance
   ): void {
     if (this.state.impactFrames === false) return;
-    if (!heavy && this.impactCooldown > 0) return;
-    this.hitStopFrames = 1; // Strict 1-frame freeze!
-    this.impactCooldown = heavy ? 0.045 : 0.085;
-    this.pendingImpactFrame = {
+    if (!heavy && (this.impactCooldown > 0 || this.activeImpactFrame?.heavy)) return;
+    this.impactCooldown = heavy ? 0.095 : 0.16;
+    this.activeImpactFrame = {
       x,
       y,
       angle,
       heavy,
+      elapsed: 0,
+      duration: heavy ? 0.068 : 0.036, // ~4 frames @60Hz (~8 @120Hz) for heavy sakuga, ~2-3 frames for normal
+      minFramesLeft: heavy ? 3 : 2,
       monster: snapshot ? { ...snapshot } : { ...this.monster },
     };
   }
 
-  public consumeImpactFrame(): ImpactFrameEvent | null {
-    const ev = this.pendingImpactFrame;
-    this.pendingImpactFrame = null;
-    return ev;
+  public getActiveImpactFrame(): ImpactFrameEvent | null {
+    return this.activeImpactFrame;
+  }
+
+  public stepRenderedImpactFrame(dt: number): void {
+    if (!this.activeImpactFrame) return;
+    this.activeImpactFrame.elapsed += Math.min(0.05, Math.max(0.008, dt));
+    this.activeImpactFrame.minFramesLeft = Math.max(0, this.activeImpactFrame.minFramesLeft - 1);
+    if (
+      this.activeImpactFrame.elapsed >= this.activeImpactFrame.duration &&
+      this.activeImpactFrame.minFramesLeft <= 0
+    ) {
+      this.activeImpactFrame = null;
+    }
   }
 
   public performClickSlash(arenaX: number, arenaY: number, customAngle?: number): void {
@@ -1629,9 +1643,8 @@ export class GameEngine {
       this.feverCharge = Math.max(0, this.feverCharge - rawDt * 8);
     }
 
-    // Strict single-frame impact freeze!
-    if (this.hitStopFrames > 0) {
-      this.hitStopFrames -= 1;
+    // Freeze world simulation during active sakuga impact frames!
+    if (this.activeImpactFrame) {
       return;
     }
 

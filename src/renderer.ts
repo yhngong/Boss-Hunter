@@ -170,7 +170,7 @@ export class GameRenderer {
 
   public render(dt: number): void {
     this.clock += dt;
-    this.renderPixelArena();
+    this.renderPixelArena(dt);
     this.renderPixelSwordCursor();
   }
 
@@ -178,7 +178,7 @@ export class GameRenderer {
   // 16-BIT PIXEL ARENA RENDERER
   // =========================================================================
 
-  private renderPixelArena(): void {
+  private renderPixelArena(dt: number): void {
     const ctx = this.arenaCtx;
     ctx.imageSmoothingEnabled = false;
 
@@ -189,10 +189,11 @@ export class GameRenderer {
     const stageCenterPx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
     const mr = Math.round(this.engine.arena.monsterRadius / PIXEL_SCALE);
 
-    // Check for an exact 1-Frame Impact Frame!
-    const impact = this.engine.consumeImpactFrame();
+    // Check for an active Sakuga Impact Frame!
+    const impact = this.engine.getActiveImpactFrame();
     if (impact && impact.heavy) {
       this.renderHeavySakugaImpactFrame(ctx, pw, ph, stagePw, groundPy, mr, impact);
+      this.engine.stepRenderedImpactFrame(dt);
       return;
     }
 
@@ -385,9 +386,10 @@ export class GameRenderer {
       this.drawPixelSlashArc(ctx, arc);
     }
 
-    // Light 1-frame tactical impact burst on normal slashes!
+    // Tactical contrast impact overlay on normal slashes!
     if (impact && !impact.heavy) {
       this.renderNormalImpactOverlay(ctx, pw, ph, mr, impact);
+      this.engine.stepRenderedImpactFrame(dt);
     }
 
     // 10. Retro Pixel Boss / Unlock Banner
@@ -420,12 +422,19 @@ export class GameRenderer {
     impact: ImpactFrameEvent
   ): void {
     ctx.save();
-    // 1. Stark pitch-black anime void + crisp white horizon & stage border flash!
-    ctx.fillStyle = '#090710';
+    // Classic 2-beat Anime Sakuga Impact Frame:
+    // Beat 1 (opening flash): Stark White background + Pitch-Black silhouette!
+    // Beat 2 (main hold): Pitch-Black void + Stark White silhouette & expanding speed-rays!
+    const progress = Math.max(0, Math.min(1, impact.elapsed / Math.max(0.001, impact.duration)));
+    const invertWhite = progress < 0.22;
+    const bgCol = invertWhite ? '#F8FAFC' : '#090710';
+    const fgCol = invertWhite ? '#090710' : '#FFFFFF';
+
+    ctx.fillStyle = bgCol;
     ctx.fillRect(0, 0, pw, ph);
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, groundPy, pw, 2);
+    ctx.fillStyle = fgCol;
+    ctx.fillRect(2, groundPy, stagePw - 4, 2);
     ctx.fillRect(2, 2, stagePw - 4, 2);
     ctx.fillRect(2, ph - 4, stagePw - 4, 2);
 
@@ -435,39 +444,44 @@ export class GameRenderer {
     const my = Math.round(impact.monster.y / PIXEL_SCALE);
     const spriteSize = Math.round(mr * 2.15 * impact.monster.scale);
 
-    // 2. 16 stark white pixel speed-rays shooting radially out from the impact point!
-    ctx.fillStyle = '#FFFFFF';
+    // 16 stark pixel speed-rays shooting radially outward across the multi-frame hold!
+    const rayPush = Math.round(progress * 14);
+    ctx.fillStyle = fgCol;
     for (let r = 0; r < 16; r++) {
       const ang = (r / 16) * Math.PI * 2 + impact.angle * 0.35;
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
-      const startDist = r % 2 === 0 ? 14 : 26;
+      const startDist = (r % 2 === 0 ? 14 : 26) + rayPush;
       const endDist = r % 2 === 0 ? 220 : 165;
       const thick = r % 4 === 0 ? 2 : 1;
       for (let d = startDist; d <= endDist; d += 2) {
-        ctx.fillRect(Math.round(ix + ca * d), Math.round(iy + sa * d), thick, thick);
+        const rx = Math.round(ix + ca * d);
+        const ry = Math.round(iy + sa * d);
+        if (rx < 0 || rx >= stagePw) continue;
+        ctx.fillRect(rx, ry, thick, thick);
       }
     }
 
-    // 3. Pure stark white Boss silhouette!
+    // High-contrast Boss silhouette!
     const pack = getMonsterPixelSprites(impact.monster);
     ctx.drawImage(
-      pack.flash[0],
+      invertWhite ? pack.dark : pack.flash[0],
       Math.round(mx - spriteSize / 2),
       Math.round(my - spriteSize / 2),
       spriteSize,
       spriteSize
     );
 
-    // 4. Pitch-black razor slash gap carved right through the white Boss silhouette + stark white core!
+    // Razor slash gap carved cleanly across the Boss silhouette!
     const ca = Math.cos(impact.angle);
     const sa = Math.sin(impact.angle);
-    ctx.fillStyle = '#090710';
-    for (let d = -120; d <= 120; d++) {
+    const cutHalf = Math.round(spriteSize * 0.62);
+    ctx.fillStyle = bgCol;
+    for (let d = -cutHalf; d <= cutHalf; d++) {
       ctx.fillRect(Math.round(ix + ca * d) - 2, Math.round(iy + sa * d) - 2, 5, 5);
     }
-    ctx.fillStyle = '#FFFFFF';
-    for (let d = -150; d <= 150; d++) {
+    ctx.fillStyle = fgCol;
+    for (let d = -cutHalf - 8; d <= cutHalf + 8; d++) {
       ctx.fillRect(Math.round(ix + ca * d), Math.round(iy + sa * d), 2, 2);
     }
 

@@ -811,7 +811,7 @@ export class GameEngine {
         isSpirit: false,
         isHeavenly: false,
         life: 0,
-        maxLife: 0.16,
+        maxLife: 0.25,
       });
     }
 
@@ -1019,7 +1019,7 @@ export class GameEngine {
       isGrandCurve: true,
       curvePoints: curvePts,
       life: 0,
-      maxLife: 0.22,
+      maxLife: 0.32,
     });
 
     // Check if the dragged curve passed through or wrapped around the Boss!
@@ -1174,7 +1174,7 @@ export class GameEngine {
         isSpirit: true,
         isHeavenly: false,
         life: 0,
-        maxLife: 0.095,
+        maxLife: 0.19,
       });
       return;
     }
@@ -1257,7 +1257,7 @@ export class GameEngine {
       isSpirit: false,
       isHeavenly: false,
       life: 0,
-      maxLife: isCrit ? 0.13 : 0.095,
+      maxLife: isCrit ? 0.25 : 0.21,
     });
 
     // Twin X-Cleave on Weak Spot, 5th-Hit Finisher, or Blade Fever (all matching equipped sword color!)
@@ -1275,7 +1275,7 @@ export class GameEngine {
         isSpirit: false,
         isHeavenly: false,
         life: 0,
-        maxLife: 0.135,
+        maxLife: 0.25,
       });
     }
 
@@ -1752,7 +1752,7 @@ export class GameEngine {
         isSpirit: false,
         isHeavenly: true,
         life: 0,
-        maxLife: 0.2,
+        maxLife: 0.3,
       });
       this.spawnHitParticles(mx, my, skin.slashColor, 28);
       this.applyDamageToMonster(dmg, mx, my - 18, true, false, -Math.PI * 0.5, false);
@@ -2209,7 +2209,7 @@ export class GameEngine {
           isSpirit: true,
           isHeavenly: false,
           life: 0,
-          maxLife: 0.1,
+          maxLife: 0.18,
         });
         this.applyDamageToMonster(dmg, ox, oy, false, false, ang, false);
       }
@@ -2243,7 +2243,7 @@ export class GameEngine {
             isSpirit: true,
             isHeavenly: false,
             life: 0,
-            maxLife: 0.1,
+            maxLife: 0.18,
           });
         }
         this.applyDamageToMonster(tickDmg, ox, oy, false, false, ang, false);

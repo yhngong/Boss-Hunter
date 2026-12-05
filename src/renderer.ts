@@ -540,7 +540,7 @@ export class GameRenderer {
   ): void {
     if (progress > 0.7 && Math.floor(progress * 24) % 2 === 0) return;
     const pack = getMonsterPixelSprites(monster);
-    const sprite = progress < 0.25 ? pack.flash[0] : pack.frames[0];
+    const sprite = monster.hitFlash > 0 && progress < 0.25 ? pack.flash[0] : pack.frames[0];
     const size = Math.round(pr * 2.1 * monster.scale);
     const sep = Math.round(progress * 16);
     const nx = Math.round(-Math.sin(slashAngle) * sep);

@@ -1140,25 +1140,36 @@ export class GameEngine {
     isCrit: boolean,
     isWeakSpot: boolean,
     slashAngle: number,
-    isDirectSlash = true,
+    isManualSlash = false,
     isFinisher = false
   ): void {
     this.monster.hp = Math.max(0, this.monster.hp - amount);
-    const flashDuration =
-      isWeakSpot || isFinisher || isCrit ? 0.12 : isDirectSlash ? 0.085 : 0.045;
-    this.monster.hitFlash = Math.max(this.monster.hitFlash, flashDuration);
-    this.monster.hurtTimer = 0.2;
-    const push = isWeakSpot ? 18 : isFinisher ? 14 : isCrit ? 11 : 6;
+    if (isManualSlash) {
+      const flashDuration = isWeakSpot || isFinisher || isCrit ? 0.12 : 0.085;
+      this.monster.hitFlash = Math.max(this.monster.hitFlash, flashDuration);
+    }
+    this.monster.hurtTimer = isManualSlash ? 0.2 : 0;
+    const push = isManualSlash
+      ? isWeakSpot
+        ? 18
+        : isFinisher
+          ? 14
+          : isCrit
+            ? 11
+            : 6
+      : 3;
     this.monster.recoilX = Math.cos(slashAngle) * push * 0.5 + (Math.random() - 0.5) * push;
-    this.monster.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.4 - 3;
-    this.monster.squash = isWeakSpot ? 0.18 : isCrit ? 0.14 : 0.08;
+    this.monster.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.4 - (isManualSlash ? 3 : 1);
+    this.monster.squash = isManualSlash ? (isWeakSpot ? 0.18 : isCrit ? 0.14 : 0.08) : 0.03;
 
-    if (isWeakSpot) {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 11);
-    } else if (isFinisher || isCrit) {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 6);
-    } else {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 2.5);
+    if (isManualSlash) {
+      if (isWeakSpot) {
+        this.shakeIntensity = Math.max(this.shakeIntensity, 11);
+      } else if (isFinisher || isCrit) {
+        this.shakeIntensity = Math.max(this.shakeIntensity, 6);
+      } else {
+        this.shakeIntensity = Math.max(this.shakeIntensity, 2.5);
+      }
     }
 
     // Mid-fight Boss Armor Break loot fountains at 75%, 50%, and 25% HP!
@@ -1170,7 +1181,7 @@ export class GameEngine {
         hpRatio <= thresholds[this.monster.armorStagesBroken]
       ) {
         this.monster.armorStagesBroken += 1;
-        this.triggerBossArmorBreak();
+        this.triggerBossArmorBreak(isManualSlash);
       }
     }
 
@@ -1179,12 +1190,14 @@ export class GameEngine {
     }
   }
 
-  private triggerBossArmorBreak(): void {
+  private triggerBossArmorBreak(isManualSlash = false): void {
     const mx = this.monster.x;
     const my = this.monster.y;
     const burstGold = Math.max(2, Math.ceil(this.monster.goldReward * 0.35));
     sound.playArmorBreak();
-    this.monster.hitFlash = Math.max(this.monster.hitFlash, 0.16);
+    if (isManualSlash) {
+      this.monster.hitFlash = Math.max(this.monster.hitFlash, 0.14);
+    }
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
     this.spawnDeathExplosion(mx, my, '#ffe44d', this.monster.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
@@ -1546,7 +1559,7 @@ export class GameEngine {
         maxLife: 0.2,
       });
       this.spawnHitParticles(mx, my, skin.slashColor, 28);
-      this.applyDamageToMonster(dmg, mx, my - 18, true, false, -Math.PI * 0.5);
+      this.applyDamageToMonster(dmg, mx, my - 18, true, false, -Math.PI * 0.5, false);
       this.markUiDirty();
       return true;
     }
@@ -1993,7 +2006,7 @@ export class GameEngine {
           life: 0,
           maxLife: 0.1,
         });
-        this.applyDamageToMonster(dmg, ox, oy, false, false, ang, true);
+        this.applyDamageToMonster(dmg, ox, oy, false, false, ang, false);
       }
     }
 

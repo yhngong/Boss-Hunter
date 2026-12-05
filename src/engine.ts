@@ -1196,14 +1196,20 @@ export class GameEngine {
     const cost = this.getSkillUpgradeCost(def);
     if (this.state.gold < cost) return false;
 
+    const wasLocked = this.state.skills[skillId].level === 0;
     this.state.gold -= cost;
     this.state.skills[skillId].level += 1;
     sound.playUpgrade();
+
+    // Autofire immediately upon unlocking!
+    if (wasLocked) {
+      this.activateSkill(skillId, true);
+    }
     this.markUiDirty();
     return true;
   }
 
-  public activateSkill(skillId: SkillId): boolean {
+  public activateSkill(skillId: SkillId, isAuto = false): boolean {
     const def = ACTIVE_SKILLS.find((s) => s.id === skillId);
     if (!def) return false;
     const st = this.state.skills[skillId];
@@ -1244,7 +1250,9 @@ export class GameEngine {
 
     st.activeRemaining = def.duration;
     st.cooldownRemaining = cd;
-    sound.playUpgrade();
+    if (!isAuto) {
+      sound.playUpgrade();
+    }
 
     if (skillId === 'weakpoint_radar' && !this.monster.weakSpot) {
       this.spawnWeakSpot();
@@ -1391,7 +1399,7 @@ export class GameEngine {
 
   public getNextArtifactSummonCost(): number {
     const owned = this.getOwnedArtifactCount();
-    return Math.max(1, Math.ceil(Math.pow(owned + 1, 1.65)));
+    return Math.max(1, Math.ceil(Math.pow(owned + 1, 2.05)));
   }
 
   public summonArtifact(): ArtifactDef | null {
@@ -1624,7 +1632,7 @@ export class GameEngine {
 
     const clampedDt = rawDt;
 
-    // 2. Active skill timers & cooldowns
+    // 2. Auto-firing Blade Skills & cooldown timers!
     let skillChanged = false;
     for (const sk of ACTIVE_SKILLS) {
       const st = this.state.skills[sk.id];
@@ -1639,6 +1647,17 @@ export class GameEngine {
         if (Math.ceil(st.cooldownRemaining) !== beforeCeil) {
           skillChanged = true;
         }
+      }
+      // Autofire immediately whenever off cooldown!
+      if (
+        st.level > 0 &&
+        st.cooldownRemaining <= 0 &&
+        st.activeRemaining <= 0 &&
+        this.monster &&
+        this.monster.hp > 0
+      ) {
+        this.activateSkill(sk.id, true);
+        skillChanged = true;
       }
     }
     if (skillChanged) {

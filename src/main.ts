@@ -351,7 +351,7 @@ function updateSkillDock(): void {
     } else {
       refs.btn.classList.add(refs.theme);
       refs.btn.disabled = false;
-      refs.status.textContent = 'READY';
+      refs.status.textContent = 'AUTO';
     }
   }
 }
@@ -485,10 +485,10 @@ function buildBladeTab(): void {
     setJellyButtonTheme(buyBtn, 'theme-green', canAfford);
   });
 
-  // 2. Active Blade Skills
+  // 2. Auto-Firing Blade Skills
   const heading = document.createElement('div');
   heading.className = 'section-heading';
-  heading.textContent = 'ACTIVE BLADE SKILLS (KEYS 1-6)';
+  heading.textContent = 'AUTO-FIRING BLADE SKILLS';
   upgradeListEl.appendChild(heading);
 
   for (const sk of ACTIVE_SKILLS) {
@@ -512,7 +512,7 @@ function buildBladeTab(): void {
     sTitleRow.className = 'card-title-row';
     const sTitle = document.createElement('span');
     sTitle.className = 'card-title';
-    sTitle.textContent = `${sk.name} [${sk.hotkey}]`;
+    sTitle.textContent = sk.name;
     const sLvl = document.createElement('span');
     sLvl.className = 'card-lvl';
     sTitleRow.append(sTitle, sLvl);

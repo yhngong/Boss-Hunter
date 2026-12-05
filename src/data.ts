@@ -233,84 +233,84 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     name: 'Heavenly Cleave',
     hotkey: '1',
     unlockSwordLevel: 10,
-    baseCost: 75,
-    costMult: 4.2,
-    cooldown: 35,
+    baseCost: 160,
+    costMult: 6.4,
+    cooldown: 28,
     duration: 0,
     color: '#38bdf8',
     getEffectValue: (lvl) => 45 + (lvl - 1) * 28,
     getDescription: (lvl) =>
-      `Calls down a colossal sky-blade dealing ${45 + (Math.max(1, lvl) - 1) * 28}x Slash Damage instantly.`,
+      `Auto-calls a colossal sky-blade dealing ${45 + (Math.max(1, lvl) - 1) * 28}x Slash Damage.`,
   },
   {
     id: 'phantom_flurry',
     name: 'Phantom Flurry',
     hotkey: '2',
     unlockSwordLevel: 25,
-    baseCost: 380,
-    costMult: 4.5,
-    cooldown: 55,
+    baseCost: 1100,
+    costMult: 6.8,
+    cooldown: 45,
     duration: 18,
     color: '#a855f7',
     getEffectValue: (lvl) => 8 + (lvl - 1) * 3,
     getDescription: (lvl) =>
-      `Unleashes ${8 + (Math.max(1, lvl) - 1) * 3} autonomous phantom sword slashes per second for 18s.`,
+      `Auto-unleashes ${8 + (Math.max(1, lvl) - 1) * 3} phantom sword slashes/sec for 18s.`,
   },
   {
     id: 'keen_edge',
     name: 'Keen Edge',
     hotkey: '3',
     unlockSwordLevel: 50,
-    baseCost: 2200,
-    costMult: 4.8,
-    cooldown: 65,
+    baseCost: 8500,
+    costMult: 7.2,
+    cooldown: 52,
     duration: 20,
     color: '#10b981',
     getEffectValue: (lvl) => Math.min(0.85, 0.4 + (lvl - 1) * 0.06),
     getDescription: (lvl) =>
-      `Grants +${Math.round(Math.min(0.85, 0.4 + (Math.max(1, lvl) - 1) * 0.06) * 100)}% Critical Slash Chance for 20s.`,
+      `Auto-grants +${Math.round(Math.min(0.85, 0.4 + (Math.max(1, lvl) - 1) * 0.06) * 100)}% Crit Slash Chance for 20s.`,
   },
   {
     id: 'golden_plunder',
     name: 'Golden Plunder',
     hotkey: '4',
     unlockSwordLevel: 85,
-    baseCost: 16000,
-    costMult: 5.0,
-    cooldown: 75,
+    baseCost: 75000,
+    costMult: 7.5,
+    cooldown: 60,
     duration: 20,
     color: '#f59e0b',
     getEffectValue: (lvl) => 0.12 + (lvl - 1) * 0.05,
     getDescription: (lvl) =>
-      `Every click slash shakes loose +${Math.round((0.12 + (Math.max(1, lvl) - 1) * 0.05) * 100)}% of monster gold value for 20s.`,
+      `Every slash shakes loose +${Math.round((0.12 + (Math.max(1, lvl) - 1) * 0.05) * 100)}% monster gold for 20s.`,
   },
   {
     id: 'berserker_blade',
     name: 'Crimson Overdrive',
     hotkey: '5',
     unlockSwordLevel: 130,
-    baseCost: 140000,
-    costMult: 5.3,
-    cooldown: 85,
+    baseCost: 720000,
+    costMult: 7.8,
+    cooldown: 68,
     duration: 20,
     color: '#ef4444',
     getEffectValue: (lvl) => 1.8 + (lvl - 1) * 0.75,
     getDescription: (lvl) =>
-      `Boosts Slash Damage by +${Math.round((1.8 + (Math.max(1, lvl) - 1) * 0.75) * 100)}% with oversized fire arcs for 20s.`,
+      `Auto-boosts Slash Damage by +${Math.round((1.8 + (Math.max(1, lvl) - 1) * 0.75) * 100)}% for 20s.`,
   },
   {
     id: 'weakpoint_radar',
     name: "Hunter's Mark",
     hotkey: '6',
     unlockSwordLevel: 190,
-    baseCost: 1200000,
-    costMult: 5.6,
-    cooldown: 90,
+    baseCost: 7500000,
+    costMult: 8.2,
+    cooldown: 72,
     duration: 16,
     color: '#ec4899',
     getEffectValue: (lvl) => 2.2 + (lvl - 1) * 0.55,
     getDescription: (lvl) =>
-      `Constantly exposes Boss Weak Spots and amplifies Weak Spot damage by x${(2.2 + (Math.max(1, lvl) - 1) * 0.55).toFixed(1)} for 16s.`,
+      `Auto-exposes Weak Spots and amplifies Weak Spot damage by x${(2.2 + (Math.max(1, lvl) - 1) * 0.55).toFixed(1)} for 16s.`,
   },
 ];
 
@@ -501,8 +501,8 @@ const RAW_SPIRITS: Array<{
 ];
 
 export const SPIRIT_BLADES: SpiritBladeDef[] = RAW_SPIRITS.map((raw, idx) => {
-  // Exponential Tap Titans scaling across 16 tiers
-  const baseCost = Math.round(35 * Math.pow(6.6, idx));
+  // Steep exponential Tap Titans cost scaling across 16 tiers!
+  const baseCost = Math.round(55 * Math.pow(8.4, idx));
   const baseDps = Math.max(5, Math.round(5 * Math.pow(5.35, idx)));
   return {
     ...raw,
@@ -522,7 +522,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'slashDamage',
     effectPerLevel: 0.35,
     allDamagePerLevel: 0.15,
-    costFormula: (lvl) => Math.max(1, Math.ceil(Math.pow(lvl, 1.55))),
+    costFormula: (lvl) => Math.max(1, Math.ceil(1.4 * Math.pow(lvl, 1.95))),
     formatEffect: (lvl) => `+${Math.round(lvl * 35)}% Slash Damage`,
   },
   {
@@ -534,7 +534,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'goldBonus',
     effectPerLevel: 0.3,
     allDamagePerLevel: 0.15,
-    costFormula: (lvl) => Math.max(1, Math.ceil(Math.pow(lvl, 1.55))),
+    costFormula: (lvl) => Math.max(1, Math.ceil(1.4 * Math.pow(lvl, 1.95))),
     formatEffect: (lvl) => `+${Math.round(lvl * 30)}% Gold Dropped`,
   },
   {
@@ -546,7 +546,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'critChance',
     effectPerLevel: 0.015,
     allDamagePerLevel: 0.2,
-    costFormula: (lvl) => Math.max(1, Math.ceil(1.5 * Math.pow(lvl, 1.65))),
+    costFormula: (lvl) => Math.max(2, Math.ceil(2.0 * Math.pow(lvl, 2.05))),
     formatEffect: (lvl) => `+${(lvl * 1.5).toFixed(1)}% Crit Chance`,
   },
   {
@@ -558,7 +558,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'critDamage',
     effectPerLevel: 0.45,
     allDamagePerLevel: 0.15,
-    costFormula: (lvl) => Math.max(1, Math.ceil(Math.pow(lvl, 1.5))),
+    costFormula: (lvl) => Math.max(1, Math.ceil(1.4 * Math.pow(lvl, 1.9))),
     formatEffect: (lvl) => `+${Math.round(lvl * 45)}% Crit Damage`,
   },
   {
@@ -570,7 +570,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'bossHpReduction',
     effectPerLevel: 0.02,
     allDamagePerLevel: 0.25,
-    costFormula: (lvl) => Math.max(2, Math.ceil(2 * Math.pow(lvl, 1.75))),
+    costFormula: (lvl) => Math.max(2, Math.ceil(2.6 * Math.pow(lvl, 2.15))),
     formatEffect: (lvl) => `-${Math.round(lvl * 2)}% Boss Max HP`,
   },
   {
@@ -582,7 +582,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'bossTimer',
     effectPerLevel: 2,
     allDamagePerLevel: 0.15,
-    costFormula: (lvl) => Math.max(1, Math.ceil(1.4 * Math.pow(lvl, 1.6))),
+    costFormula: (lvl) => Math.max(2, Math.ceil(1.8 * Math.pow(lvl, 2.0))),
     formatEffect: (lvl) => `+${lvl * 2}s Boss Timer`,
   },
   {
@@ -594,7 +594,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'stageMonsterReduction',
     effectPerLevel: 1,
     allDamagePerLevel: 0.5,
-    costFormula: (lvl) => Math.ceil(4 * Math.pow(lvl, 2.2)),
+    costFormula: (lvl) => Math.ceil(6 * Math.pow(lvl, 2.6)),
     formatEffect: (lvl) => `-${lvl} Monsters per Stage`,
   },
   {
@@ -606,7 +606,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'relicBonus',
     effectPerLevel: 0.2,
     allDamagePerLevel: 0.2,
-    costFormula: (lvl) => Math.max(2, Math.ceil(2 * Math.pow(lvl, 1.7))),
+    costFormula: (lvl) => Math.max(2, Math.ceil(2.5 * Math.pow(lvl, 2.1))),
     formatEffect: (lvl) => `+${Math.round(lvl * 20)}% Prestige Relics`,
   },
   {
@@ -618,7 +618,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'mimicChance',
     effectPerLevel: 0.015,
     allDamagePerLevel: 0.15,
-    costFormula: (lvl) => Math.max(1, Math.ceil(1.3 * Math.pow(lvl, 1.6))),
+    costFormula: (lvl) => Math.max(2, Math.ceil(1.8 * Math.pow(lvl, 2.0))),
     formatEffect: (lvl) => `+${(lvl * 1.5).toFixed(1)}% Mimic Chance`,
   },
   {
@@ -630,7 +630,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'weakSpotBonus',
     effectPerLevel: 0.35,
     allDamagePerLevel: 0.15,
-    costFormula: (lvl) => Math.max(1, Math.ceil(Math.pow(lvl, 1.55))),
+    costFormula: (lvl) => Math.max(1, Math.ceil(1.4 * Math.pow(lvl, 1.95))),
     formatEffect: (lvl) => `+${Math.round(lvl * 35)}% Weak Spot Damage`,
   },
   {
@@ -642,7 +642,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'cooldownReduction',
     effectPerLevel: 0.02,
     allDamagePerLevel: 0.2,
-    costFormula: (lvl) => Math.max(2, Math.ceil(1.8 * Math.pow(lvl, 1.7))),
+    costFormula: (lvl) => Math.max(2, Math.ceil(2.2 * Math.pow(lvl, 2.1))),
     formatEffect: (lvl) => `-${Math.round(lvl * 2)}% Skill Cooldowns`,
   },
   {
@@ -654,7 +654,7 @@ export const ARTIFACTS: ArtifactDef[] = [
     effectType: 'allDamage',
     effectPerLevel: 0.4,
     allDamagePerLevel: 0.1,
-    costFormula: (lvl) => Math.max(1, Math.ceil(Math.pow(lvl, 1.5))),
+    costFormula: (lvl) => Math.max(1, Math.ceil(1.4 * Math.pow(lvl, 1.9))),
     formatEffect: (lvl) => `+${Math.round(lvl * 40)}% All Damage`,
   },
 ];
@@ -949,8 +949,11 @@ export function getNextSwordMasteryInfo(swordLevel: number): { nextLevel: number
 }
 
 export function getSwordUpgradeCost(level: number): number {
-  // Smooth Tap Titans sword cost curve
-  return Math.max(5, Math.floor(5 * Math.pow(1.072, level - 1) * (1 + (level - 1) * 0.12)));
+  // Steep Tap Titans sword upgrade cost curve!
+  return Math.max(
+    10,
+    Math.floor(10 * Math.pow(1.158, level - 1) * (1 + (level - 1) * 0.2))
+  );
 }
 
 export function getBaseSwordSlashDamage(level: number): number {
@@ -961,12 +964,14 @@ export function getBaseSwordSlashDamage(level: number): number {
 export function getSpiritUpgradeCost(spirit: SpiritBladeDef, currentLevel: number): number {
   return Math.max(
     spirit.baseCost,
-    Math.floor(spirit.baseCost * Math.pow(1.082, currentLevel))
+    Math.floor(
+      spirit.baseCost * Math.pow(1.17, currentLevel) * (1 + currentLevel * 0.08)
+    )
   );
 }
 
 export function getSpiritPerkCost(spirit: SpiritBladeDef, perk: SpiritPerkDef): number {
-  return Math.floor(getSpiritUpgradeCost(spirit, perk.unlockLevel) * 4.5);
+  return Math.floor(getSpiritUpgradeCost(spirit, perk.unlockLevel) * 6.5);
 }
 
 export function getMonsterBaseHp(stage: number): number {

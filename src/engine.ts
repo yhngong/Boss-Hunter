@@ -45,6 +45,14 @@ export interface ArenaMetrics {
   groundY: number;
 }
 
+export interface ImpactFrameEvent {
+  x: number;
+  y: number;
+  angle: number;
+  heavy: boolean;
+  monster: MonsterInstance;
+}
+
 export class GameEngine {
   public state: SaveData;
 
@@ -75,9 +83,11 @@ export class GameEngine {
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
 
-  // Screen shake & hit-stop impact frames
+  // Screen shake & exact single-frame impact frames!
   public shakeIntensity = 0;
-  public hitStopTimer = 0;
+  public hitStopFrames = 0;
+  private pendingImpactFrame: ImpactFrameEvent | null = null;
+  private impactCooldown = 0;
 
   // Combo & Blade Fever Overdrive state
   public comboCount = 0;
@@ -159,6 +169,7 @@ export class GameEngine {
       sfxVolume: 0.8,
       themeMode: 'dark',
       crtScanlines: false,
+      impactFrames: true,
       showSpiritSlashes: true,
       lastSavedAt: Date.now(),
     };
@@ -391,7 +402,7 @@ export class GameEngine {
 
   public getCritMultiplier(): number {
     return (
-      3.0 +
+      3.4 +
       this.getSkinPassiveSum('critMult') +
       this.getPerkBonusSum('critDamage') +
       this.getArtifactEffect('critDamage')
@@ -613,6 +624,32 @@ export class GameEngine {
     return this.feverRemaining > 0;
   }
 
+  public triggerSingleImpactFrame(
+    x: number,
+    y: number,
+    angle: number,
+    heavy: boolean,
+    snapshot?: MonsterInstance
+  ): void {
+    if (this.state.impactFrames === false) return;
+    if (!heavy && this.impactCooldown > 0) return;
+    this.hitStopFrames = 1; // Strict 1-frame freeze!
+    this.impactCooldown = heavy ? 0.045 : 0.085;
+    this.pendingImpactFrame = {
+      x,
+      y,
+      angle,
+      heavy,
+      monster: snapshot ? { ...snapshot } : { ...this.monster },
+    };
+  }
+
+  public consumeImpactFrame(): ImpactFrameEvent | null {
+    const ev = this.pendingImpactFrame;
+    this.pendingImpactFrame = null;
+    return ev;
+  }
+
   public performClickSlash(arenaX: number, arenaY: number, customAngle?: number): void {
     const skin = this.getEquippedSwordSkin();
     const baseAngle =
@@ -761,7 +798,6 @@ export class GameEngine {
     }
 
     if (hitWeakSpot) {
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.038);
       this.cleaveFlashes.push({
         x: arenaX,
         y: arenaY,
@@ -775,6 +811,14 @@ export class GameEngine {
     const maxR = this.arena.monsterRadius * 0.82;
     const hitX = distToMonster > maxR ? this.monster.x + (dx / distToMonster) * maxR : arenaX;
     const hitY = distToMonster > maxR ? this.monster.y + (dy / distToMonster) * maxR : arenaY;
+
+    // Trigger exact 1-frame impact frame!
+    this.triggerSingleImpactFrame(
+      hitX,
+      hitY,
+      baseAngle,
+      hitWeakSpot || isFinisher || isCrit
+    );
 
     // Juggle pop on airborne Crits / Finishers, or speed up reactive dodge-hop!
     if (this.monster.inAir && (isFinisher || hitWeakSpot)) {
@@ -871,7 +915,7 @@ export class GameEngine {
     const my = this.monster.y;
     const burstGold = Math.max(2, Math.ceil(this.monster.goldReward * 0.35));
     sound.playArmorBreak();
-    this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
+    this.triggerSingleImpactFrame(mx, my, -Math.PI * 0.25, true);
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
     this.spawnDeathExplosion(mx, my, '#ffe44d', this.monster.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
@@ -887,7 +931,7 @@ export class GameEngine {
     }
 
     sound.playMonsterKill(slain.isBoss);
-    this.hitStopTimer = Math.max(this.hitStopTimer, slain.isBoss ? 0.06 : 0.03);
+    this.triggerSingleImpactFrame(killX, killY, killingSlashAngle, true, slain);
     this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 18 : 8);
 
     // Full-arena execution cleave flash line!
@@ -1225,6 +1269,7 @@ export class GameEngine {
       const my = this.monster.y;
       const dmg = Math.round(this.getSlashDamage() * def.getEffectValue(st.level));
       sound.playHeavenlyCleave();
+      this.triggerSingleImpactFrame(mx, my, -Math.PI * 0.5, true);
       this.shakeIntensity = Math.max(this.shakeIntensity, 16);
 
       this.slashArcs.push({
@@ -1588,6 +1633,7 @@ export class GameEngine {
 
     // Cursor swing, swipe cooldown & trail always stay responsive even during hit-stop!
     this.swipeCooldown = Math.max(0, this.swipeCooldown - rawDt);
+    this.impactCooldown = Math.max(0, this.impactCooldown - rawDt);
     if (this.swingProgress < 1) {
       const swingDuration = this.swingIsFinisher ? 0.16 : 0.115;
       this.swingProgress = Math.min(1, this.swingProgress + rawDt / swingDuration);
@@ -1624,9 +1670,9 @@ export class GameEngine {
       }
     }
 
-    // Crisp micro hit-stop freeze frame on heavy crits / boss kills!
-    if (this.hitStopTimer > 0) {
-      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+    // Strict single-frame impact freeze!
+    if (this.hitStopFrames > 0) {
+      this.hitStopFrames -= 1;
       return;
     }
 

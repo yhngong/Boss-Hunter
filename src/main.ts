@@ -970,6 +970,15 @@ function openSettingsModal(): void {
 
     <div class="settings-box">
       <div class="settings-row">
+        <span class="settings-label">Impact Frames</span>
+        <button type="button" id="impact-frames-btn" class="jelly-pill-sm ${engine.state.impactFrames !== false ? 'theme-gold' : 'theme-slate'}">
+          ${engine.state.impactFrames !== false ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-row">
         <span class="settings-label">CRT Pixel Scanlines</span>
         <button type="button" id="scanline-toggle-btn" class="jelly-pill-sm ${engine.state.crtScanlines ? 'theme-green' : 'theme-slate'}">
           ${engine.state.crtScanlines ? 'ON' : 'OFF'}
@@ -1018,6 +1027,12 @@ function openSettingsModal(): void {
   document.getElementById('theme-light-btn')?.addEventListener('click', () => {
     engine.state.themeMode = 'light';
     applyThemeAndScanlines();
+    engine.saveState();
+    openSettingsModal();
+  });
+
+  document.getElementById('impact-frames-btn')?.addEventListener('click', () => {
+    engine.state.impactFrames = engine.state.impactFrames === false ? true : false;
     engine.saveState();
     openSettingsModal();
   });

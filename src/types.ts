@@ -313,6 +313,7 @@ export interface SaveData {
   sfxVolume: number;
   themeMode: 'dark' | 'light';
   crtScanlines: boolean;
+  impactFrames: boolean;
   showSpiritSlashes: boolean;
   lastSavedAt: number;
 }

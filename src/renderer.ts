@@ -1,5 +1,5 @@
 import { getBiomeForStage } from './data';
-import { GameEngine } from './engine';
+import { GameEngine, ImpactFrameEvent } from './engine';
 import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
 import { MonsterInstance, SlashArc } from './types';
 
@@ -188,6 +188,13 @@ export class GameRenderer {
     const stagePw = Math.floor(this.engine.arena.width / PIXEL_SCALE);
     const stageCenterPx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
     const mr = Math.round(this.engine.arena.monsterRadius / PIXEL_SCALE);
+
+    // Check for an exact 1-Frame Impact Frame!
+    const impact = this.engine.consumeImpactFrame();
+    if (impact && impact.heavy) {
+      this.renderHeavySakugaImpactFrame(ctx, pw, ph, stagePw, groundPy, mr, impact);
+      return;
+    }
 
     const biome = getBiomeForStage(this.engine.state.stage);
 
@@ -398,6 +405,11 @@ export class GameRenderer {
       this.drawPixelSlashArc(ctx, arc);
     }
 
+    // Light 1-frame tactical impact burst on normal slashes!
+    if (impact && !impact.heavy) {
+      this.renderNormalImpactOverlay(ctx, pw, ph, mr, impact);
+    }
+
     // 10. Retro Pixel Boss / Unlock Banner
     if (this.engine.bannerTimer > 0) {
       const bx = Math.floor(stagePw * 0.5);
@@ -416,6 +428,118 @@ export class GameRenderer {
     }
 
     ctx.restore();
+  }
+
+  private renderHeavySakugaImpactFrame(
+    ctx: CanvasRenderingContext2D,
+    pw: number,
+    ph: number,
+    stagePw: number,
+    groundPy: number,
+    mr: number,
+    impact: ImpactFrameEvent
+  ): void {
+    ctx.save();
+    // 1. Stark pitch-black anime void + crisp white horizon & stage border flash!
+    ctx.fillStyle = '#090710';
+    ctx.fillRect(0, 0, pw, ph);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, groundPy, pw, 2);
+    ctx.fillRect(2, 2, stagePw - 4, 2);
+    ctx.fillRect(2, ph - 4, stagePw - 4, 2);
+
+    const ix = Math.round(impact.x / PIXEL_SCALE);
+    const iy = Math.round(impact.y / PIXEL_SCALE);
+    const mx = Math.round(impact.monster.x / PIXEL_SCALE);
+    const my = Math.round(impact.monster.y / PIXEL_SCALE);
+    const spriteSize = Math.round(mr * 2.15 * impact.monster.scale);
+
+    // 2. 16 stark white pixel speed-rays shooting radially out from the impact point!
+    ctx.fillStyle = '#FFFFFF';
+    for (let r = 0; r < 16; r++) {
+      const ang = (r / 16) * Math.PI * 2 + impact.angle * 0.35;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const startDist = r % 2 === 0 ? 14 : 26;
+      const endDist = r % 2 === 0 ? 220 : 165;
+      const thick = r % 4 === 0 ? 2 : 1;
+      for (let d = startDist; d <= endDist; d += 2) {
+        ctx.fillRect(Math.round(ix + ca * d), Math.round(iy + sa * d), thick, thick);
+      }
+    }
+
+    // 3. Pure stark white Boss silhouette!
+    const pack = getMonsterPixelSprites(impact.monster);
+    ctx.drawImage(
+      pack.flash[0],
+      Math.round(mx - spriteSize / 2),
+      Math.round(my - spriteSize / 2),
+      spriteSize,
+      spriteSize
+    );
+
+    // 4. Pitch-black razor slash gap carved right through the white Boss silhouette + stark white core!
+    const ca = Math.cos(impact.angle);
+    const sa = Math.sin(impact.angle);
+    ctx.fillStyle = '#090710';
+    for (let d = -120; d <= 120; d++) {
+      ctx.fillRect(Math.round(ix + ca * d) - 2, Math.round(iy + sa * d) - 2, 5, 5);
+    }
+    ctx.fillStyle = '#FFFFFF';
+    for (let d = -150; d <= 150; d++) {
+      ctx.fillRect(Math.round(ix + ca * d), Math.round(iy + sa * d), 2, 2);
+    }
+
+    // Cross impact star at sword contact point
+    ctx.fillRect(ix - 9, iy - 1, 19, 3);
+    ctx.fillRect(ix - 1, iy - 9, 3, 19);
+
+    ctx.restore();
+  }
+
+  private renderNormalImpactOverlay(
+    ctx: CanvasRenderingContext2D,
+    pw: number,
+    ph: number,
+    mr: number,
+    impact: ImpactFrameEvent
+  ): void {
+    const ix = Math.round(impact.x / PIXEL_SCALE);
+    const iy = Math.round(impact.y / PIXEL_SCALE);
+    const mx = Math.round(impact.monster.x / PIXEL_SCALE);
+    const my = Math.round(impact.monster.y / PIXEL_SCALE);
+    const spriteSize = Math.round(mr * 2.1 * impact.monster.scale);
+
+    // Subtle 1-frame dark contrast snap + stark white Boss silhouette + black cut seam + 8 impact spikes!
+    ctx.fillStyle = 'rgba(9, 7, 16, 0.42)';
+    ctx.fillRect(-6, -6, pw + 12, ph + 12);
+
+    const pack = getMonsterPixelSprites(impact.monster);
+    ctx.drawImage(
+      pack.flash[0],
+      Math.round(mx - spriteSize / 2),
+      Math.round(my - spriteSize / 2),
+      spriteSize,
+      spriteSize
+    );
+
+    const ca = Math.cos(impact.angle);
+    const sa = Math.sin(impact.angle);
+    ctx.fillStyle = '#090710';
+    for (let d = -48; d <= 48; d++) {
+      ctx.fillRect(Math.round(ix + ca * d) - 1, Math.round(iy + sa * d) - 1, 3, 3);
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    for (let r = 0; r < 8; r++) {
+      const ang = (r / 8) * Math.PI * 2 + impact.angle;
+      const rca = Math.cos(ang);
+      const rsa = Math.sin(ang);
+      for (let d = 8; d <= 30; d += 2) {
+        ctx.fillRect(Math.round(ix + rca * d), Math.round(iy + rsa * d), 2, 2);
+      }
+    }
   }
 
   private drawDitherSeam(

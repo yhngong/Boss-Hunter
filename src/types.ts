@@ -1,0 +1,288 @@
+export type BuyMode = 1 | 10 | 100 | 'max';
+export type TabId = 'blade' | 'spirits' | 'armory' | 'relics';
+
+export type SwordBladeShape =
+  | 'dirk'
+  | 'knight'
+  | 'rapier'
+  | 'katana'
+  | 'crystal'
+  | 'falchion'
+  | 'greatsword'
+  | 'scimitar'
+  | 'sunblade'
+  | 'voidreaver'
+  | 'dragonbone'
+  | 'excalibur';
+
+export interface SwordSkinDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  shape: SwordBladeShape;
+  unlockSwordLevel: number;
+  unlockStage: number;
+  bladePrimary: string;
+  bladeSecondary: string;
+  edgeHighlight: string;
+  guardColor: string;
+  gripColor: string;
+  slashColor: string;
+  slashGlow: string;
+  bonusType: 'slashDmg' | 'critChance' | 'critMult' | 'goldMult' | 'allDmg';
+  bonusValue: number; // e.g., 0.25 = +25%, 0.03 = +3% crit
+  bonusLabel: string;
+}
+
+export type SkillId =
+  | 'heavenly_cleave'
+  | 'phantom_flurry'
+  | 'keen_edge'
+  | 'golden_plunder'
+  | 'berserker_blade'
+  | 'weakpoint_radar';
+
+export interface ActiveSkillDef {
+  id: SkillId;
+  name: string;
+  hotkey: string;
+  unlockSwordLevel: number;
+  baseCost: number;
+  costMult: number;
+  cooldown: number; // seconds
+  duration: number; // 0 for instant
+  color: string;
+  icon: string;
+  getDescription: (level: number) => string;
+  getEffectValue: (level: number) => number;
+}
+
+export interface SkillRuntimeState {
+  level: number;
+  activeRemaining: number;
+  cooldownRemaining: number;
+}
+
+export type PerkBonusType =
+  | 'selfDpsMult'
+  | 'allDpsMult'
+  | 'dpsToSlash'
+  | 'slashMult'
+  | 'critChance'
+  | 'critDamage'
+  | 'goldMult'
+  | 'bossGoldMult';
+
+export interface SpiritPerkDef {
+  unlockLevel: number;
+  name: string;
+  type: PerkBonusType;
+  value: number;
+  label: string;
+}
+
+export interface SpiritBladeDef {
+  id: string;
+  name: string;
+  title: string;
+  baseCost: number;
+  baseDps: number;
+  accentColor: string;
+  glowColor: string;
+  runeSymbol: string;
+  perks: SpiritPerkDef[];
+}
+
+export type ArtifactEffectType =
+  | 'allDamage'
+  | 'slashDamage'
+  | 'critChance'
+  | 'critDamage'
+  | 'goldBonus'
+  | 'bossTimer'
+  | 'bossHpReduction'
+  | 'mimicChance'
+  | 'relicBonus'
+  | 'weakSpotBonus'
+  | 'cooldownReduction'
+  | 'stageMonsterReduction';
+
+export interface ArtifactDef {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  maxLevel: number; // 0 = unlimited
+  effectType: ArtifactEffectType;
+  effectPerLevel: number;
+  allDamagePerLevel: number; // Like Tap Titans, every artifact also grants +All Damage %!
+  costFormula: (nextLevel: number) => number;
+  formatEffect: (level: number) => string;
+}
+
+export type BossArchetype =
+  | 'golem'
+  | 'arachne'
+  | 'wyvern'
+  | 'lich'
+  | 'kraken'
+  | 'frostgiant'
+  | 'colossus'
+  | 'seraph'
+  | 'mimic';
+
+export interface BiomeDef {
+  id: string;
+  name: string;
+  skyTop: string;
+  skyMid: string;
+  skyBottom: string;
+  groundTop: string;
+  groundBottom: string;
+  accentGlow: string;
+  fogColor: string;
+  particleColor: string;
+  archetypes: BossArchetype[];
+  bossArchetype: BossArchetype;
+}
+
+export interface WeakSpot {
+  offsetX: number; // normalized relative to monster radius (-0.65..0.65)
+  offsetY: number; // normalized relative to monster radius (-0.65..0.55)
+  radius: number; // px
+  life: number;
+  maxLife: number;
+  pulse: number;
+}
+
+export interface MonsterInstance {
+  name: string;
+  epithet: string;
+  archetype: BossArchetype;
+  hp: number;
+  maxHp: number;
+  goldReward: number;
+  isBoss: boolean;
+  isMajorBoss: boolean;
+  isMimic: boolean;
+  primaryColor: string;
+  secondaryColor: string;
+  eyeColor: string;
+  auraColor: string;
+  scale: number;
+  seed: number;
+  hitFlash: number;
+  recoilX: number;
+  recoilY: number;
+  squash: number;
+  spawnAnim: number; // 0 -> 1 entrance pop
+  weakSpot: WeakSpot | null;
+}
+
+export interface DyingMonsterGhost {
+  monster: MonsterInstance;
+  x: number;
+  y: number;
+  radius: number;
+  progress: number; // 0 -> 1
+  slashAngle: number;
+}
+
+export interface SlashArc {
+  x: number;
+  y: number;
+  angle: number;
+  length: number;
+  thickness: number;
+  color: string;
+  glow: string;
+  isCrit: boolean;
+  isWeakSpot: boolean;
+  isSpirit: boolean;
+  isHeavenly: boolean;
+  life: number;
+  maxLife: number;
+}
+
+export interface DamageNumber {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  text: string;
+  subtext?: string;
+  color: string;
+  scale: number;
+  isCrit: boolean;
+  life: number;
+  maxLife: number;
+}
+
+export interface CoinDrop {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  groundY: number;
+  value: number;
+  radius: number;
+  isGem: boolean;
+  collected: boolean;
+  collectAnim: number;
+  age: number;
+  bounces: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  gravity: number;
+  size: number;
+  color: string;
+  alpha: number;
+  life: number;
+  maxLife: number;
+  shape: 'spark' | 'shard' | 'ring' | 'ember';
+  rotation: number;
+  vRot: number;
+}
+
+export interface CursorTrailPoint {
+  x: number;
+  y: number;
+  age: number;
+}
+
+export interface SaveData {
+  version: number;
+  gold: number;
+  totalGoldEarned: number;
+  relics: number;
+  totalRelicsEarned: number;
+  prestiges: number;
+  stage: number;
+  highestStage: number;
+  waveInStage: number; // 1..wavesPerStage for normal, wavesPerStage+1 = Boss
+  farmingMode: boolean; // True if player left or failed boss timer and can click "FIGHT BOSS"
+  swordLevel: number;
+  highestSwordLevel: number;
+  equippedSwordId: string;
+  unlockedSwordIds: string[];
+  spiritLevels: Record<string, number>;
+  unlockedPerks: Record<string, number[]>; // spiritId -> array of perk indices bought
+  skills: Record<SkillId, SkillRuntimeState>;
+  artifacts: Record<string, number>;
+  stats: {
+    totalSlashes: number;
+    totalCrits: number;
+    weakSpotsHit: number;
+    monstersSlain: number;
+    bossesSlain: number;
+  };
+  muted: boolean;
+  showSpiritSlashes: boolean;
+  lastSavedAt: number;
+}

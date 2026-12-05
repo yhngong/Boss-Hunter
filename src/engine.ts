@@ -1,0 +1,1588 @@
+import { sound } from './audio';
+import {
+  ACTIVE_SKILLS,
+  ARTIFACTS,
+  SPIRIT_BLADES,
+  SWORD_SKINS,
+  getBaseSwordSlashDamage,
+  getBiomeForStage,
+  getBossHpMultiplier,
+  getMonsterBaseGold,
+  getMonsterBaseHp,
+  getSpiritPerkCost,
+  getSpiritUpgradeCost,
+  getSwordUpgradeCost,
+  pickMonsterIdentity,
+} from './data';
+import { formatNumber } from './format';
+import {
+  ActiveSkillDef,
+  ArtifactDef,
+  ArtifactEffectType,
+  BuyMode,
+  CoinDrop,
+  CursorTrailPoint,
+  DamageNumber,
+  DyingMonsterGhost,
+  MonsterInstance,
+  Particle,
+  SaveData,
+  SkillId,
+  SkillRuntimeState,
+  SlashArc,
+  SpiritBladeDef,
+  SwordSkinDef,
+} from './types';
+
+const SAVE_KEY = 'boss_hunter_save_v1';
+
+export interface ArenaMetrics {
+  width: number;
+  height: number;
+  monsterX: number;
+  monsterY: number;
+  monsterRadius: number;
+  groundY: number;
+}
+
+export class GameEngine {
+  public state: SaveData;
+
+  // Arena layout updated by renderer resize
+  public arena: ArenaMetrics = {
+    width: 900,
+    height: 500,
+    monsterX: 450,
+    monsterY: 265,
+    monsterRadius: 105,
+    groundY: 385,
+  };
+
+  // Current encounter
+  public monster!: MonsterInstance;
+  public dyingGhosts: DyingMonsterGhost[] = [];
+  public bossTimer = 0;
+  public bossTimerMax = 30;
+  public bannerText = '';
+  public bannerSubtext = '';
+  public bannerTimer = 0;
+  public bannerColor = '#fbbf24';
+
+  // Visual entities
+  public slashArcs: SlashArc[] = [];
+  public damageNumbers: DamageNumber[] = [];
+  public coins: CoinDrop[] = [];
+  public particles: Particle[] = [];
+  public ambientParticles: Particle[] = [];
+
+  // Screen shake
+  public shakeIntensity = 0;
+
+  // Sword cursor runtime state
+  public cursorX = -200;
+  public cursorY = -200;
+  public cursorVisible = false;
+  public cursorVx = 0;
+  public cursorVy = 0;
+  public cursorTrail: CursorTrailPoint[] = [];
+  public swingProgress = 1; // 1 = idle, 0..1 = active slash swing
+  public swingDir = 1; // alternates 1 / -1
+  public swingIsCrit = false;
+
+  // Timers & accumulators
+  private dpsSlashAccum = 0;
+  private phantomSlashAccum = 0;
+  private weakSpotCooldown = 2.4;
+  private autoSaveAccum = 0;
+  private uiDirty = true;
+
+  // Offline earnings notification
+  public offlineReport: { seconds: number; gold: number } | null = null;
+
+  constructor() {
+    this.state = this.loadState();
+    sound.setMuted(this.state.muted);
+    this.checkSwordSkinUnlocks(true);
+    this.spawnEncounter(false);
+    this.seedAmbientParticles();
+    this.processOfflineEarnings();
+  }
+
+  private createDefaultState(): SaveData {
+    const skills = {} as Record<SkillId, SkillRuntimeState>;
+    for (const sk of ACTIVE_SKILLS) {
+      skills[sk.id] = {
+        level: 0,
+        activeRemaining: 0,
+        cooldownRemaining: 0,
+      };
+    }
+    return {
+      version: 1,
+      gold: 0,
+      totalGoldEarned: 0,
+      relics: 0,
+      totalRelicsEarned: 0,
+      prestiges: 0,
+      stage: 1,
+      highestStage: 1,
+      waveInStage: 1,
+      farmingMode: false,
+      swordLevel: 1,
+      highestSwordLevel: 1,
+      equippedSwordId: SWORD_SKINS[0].id,
+      unlockedSwordIds: [SWORD_SKINS[0].id],
+      spiritLevels: {},
+      unlockedPerks: {},
+      skills,
+      artifacts: {},
+      stats: {
+        totalSlashes: 0,
+        totalCrits: 0,
+        weakSpotsHit: 0,
+        monstersSlain: 0,
+        bossesSlain: 0,
+      },
+      muted: false,
+      showSpiritSlashes: true,
+      lastSavedAt: Date.now(),
+    };
+  }
+
+  private loadState(): SaveData {
+    const defaults = this.createDefaultState();
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw) as Partial<SaveData>;
+      const merged: SaveData = {
+        ...defaults,
+        ...parsed,
+        stats: {
+          ...defaults.stats,
+          ...(parsed.stats ?? {}),
+        },
+        skills: {
+          ...defaults.skills,
+          ...(parsed.skills ?? {}),
+        },
+        spiritLevels: { ...(parsed.spiritLevels ?? {}) },
+        unlockedPerks: { ...(parsed.unlockedPerks ?? {}) },
+        artifacts: { ...(parsed.artifacts ?? {}) },
+        unlockedSwordIds: Array.isArray(parsed.unlockedSwordIds) && parsed.unlockedSwordIds.length > 0
+          ? parsed.unlockedSwordIds
+          : [SWORD_SKINS[0].id],
+      };
+      // Reset active skill timers safely
+      for (const sk of ACTIVE_SKILLS) {
+        if (!merged.skills[sk.id]) {
+          merged.skills[sk.id] = { level: 0, activeRemaining: 0, cooldownRemaining: 0 };
+        }
+      }
+      return merged;
+    } catch {
+      return defaults;
+    }
+  }
+
+  public saveState(): void {
+    try {
+      this.state.lastSavedAt = Date.now();
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  public hardReset(): void {
+    localStorage.removeItem(SAVE_KEY);
+    this.state = this.createDefaultState();
+    sound.setMuted(false);
+    this.coins = [];
+    this.slashArcs = [];
+    this.damageNumbers = [];
+    this.particles = [];
+    this.dyingGhosts = [];
+    this.spawnEncounter(false);
+    this.markUiDirty();
+    this.saveState();
+  }
+
+  private processOfflineEarnings(): void {
+    const now = Date.now();
+    const elapsedSec = Math.min(12 * 3600, Math.floor((now - this.state.lastSavedAt) / 1000));
+    if (elapsedSec < 20) return;
+
+    const dps = this.getTotalSpiritDps();
+    if (dps <= 0) return;
+
+    // Estimate monsters killed per second on current stage
+    const stageHp = Math.max(1, getMonsterBaseHp(this.state.stage));
+    const stageGold = getMonsterBaseGold(stageHp, this.state.stage) * this.getGoldMultiplier();
+    const effectiveKillsPerSec = Math.min(3.5, (dps / stageHp) * 0.65);
+    const earned = Math.floor(effectiveKillsPerSec * stageGold * elapsedSec);
+    if (earned > 0) {
+      this.addGold(earned);
+      this.offlineReport = { seconds: elapsedSec, gold: earned };
+      this.markUiDirty();
+    }
+  }
+
+  public markUiDirty(): void {
+    this.uiDirty = true;
+  }
+
+  public consumeUiDirty(): boolean {
+    if (!this.uiDirty) return false;
+    this.uiDirty = false;
+    return true;
+  }
+
+  // =========================================================================
+  // STAT & MULTIPLIER CALCULATIONS
+  // =========================================================================
+
+  public getArtifactEffect(type: ArtifactEffectType): number {
+    let sum = 0;
+    for (const art of ARTIFACTS) {
+      const lvl = this.state.artifacts[art.id] ?? 0;
+      if (lvl > 0 && art.effectType === type) {
+        sum += lvl * art.effectPerLevel;
+      }
+    }
+    return sum;
+  }
+
+  public getArtifactAllDamageBonus(): number {
+    let sum = 0;
+    for (const art of ARTIFACTS) {
+      const lvl = this.state.artifacts[art.id] ?? 0;
+      if (lvl > 0) {
+        sum += lvl * art.allDamagePerLevel;
+        if (art.effectType === 'allDamage') {
+          sum += lvl * art.effectPerLevel;
+        }
+      }
+    }
+    return sum;
+  }
+
+  public getEquippedSwordSkin(): SwordSkinDef {
+    return (
+      SWORD_SKINS.find((s) => s.id === this.state.equippedSwordId) ?? SWORD_SKINS[0]
+    );
+  }
+
+  private getSkinPassiveSum(type: SwordSkinDef['bonusType']): number {
+    let total = 0;
+    for (const skin of SWORD_SKINS) {
+      if (this.state.unlockedSwordIds.includes(skin.id) && skin.bonusType === type) {
+        total += skin.bonusValue;
+      }
+    }
+    return total;
+  }
+
+  private getPerkBonusSum(
+    type: 'allDpsMult' | 'dpsToSlash' | 'slashMult' | 'critChance' | 'critDamage' | 'goldMult'
+  ): number {
+    let sum = 0;
+    for (const sp of SPIRIT_BLADES) {
+      const unlocked = this.state.unlockedPerks[sp.id] ?? [];
+      for (const perkIdx of unlocked) {
+        const perk = sp.perks[perkIdx];
+        if (perk && perk.type === type) {
+          sum += perk.value;
+        }
+      }
+    }
+    return sum;
+  }
+
+  public getAllDamageMultiplier(): number {
+    return (
+      (1 + this.getArtifactAllDamageBonus()) *
+      (1 + this.getSkinPassiveSum('allDmg'))
+    );
+  }
+
+  public getSingleSpiritDps(spirit: SpiritBladeDef): number {
+    const lvl = this.state.spiritLevels[spirit.id] ?? 0;
+    if (lvl <= 0) return 0;
+
+    let selfMult = 1;
+    const unlocked = this.state.unlockedPerks[spirit.id] ?? [];
+    for (const idx of unlocked) {
+      const p = spirit.perks[idx];
+      if (p && p.type === 'selfDpsMult') {
+        selfMult *= 1 + p.value;
+      }
+    }
+
+    const levelScale = lvl * Math.pow(1.032, Math.max(0, lvl - 1));
+    const globalSpiritMult = 1 + this.getPerkBonusSum('allDpsMult');
+
+    return spirit.baseDps * levelScale * selfMult * globalSpiritMult * this.getAllDamageMultiplier();
+  }
+
+  public getTotalSpiritDps(): number {
+    let sum = 0;
+    for (const sp of SPIRIT_BLADES) {
+      sum += this.getSingleSpiritDps(sp);
+    }
+    return sum;
+  }
+
+  public getSlashDamage(): number {
+    const baseSword = getBaseSwordSlashDamage(this.state.swordLevel);
+    const slashPerkMult = 1 + this.getPerkBonusSum('slashMult');
+    const slashSkinMult = 1 + this.getSkinPassiveSum('slashDmg');
+    const slashArtifactMult = 1 + this.getArtifactEffect('slashDamage');
+
+    let activeBerserkMult = 1;
+    const berserk = this.state.skills.berserker_blade;
+    if (berserk && berserk.level > 0 && berserk.activeRemaining > 0) {
+      const def = ACTIVE_SKILLS.find((s) => s.id === 'berserker_blade')!;
+      activeBerserkMult += def.getEffectValue(berserk.level);
+    }
+
+    const coreSlash =
+      baseSword *
+      slashPerkMult *
+      slashSkinMult *
+      slashArtifactMult *
+      this.getAllDamageMultiplier();
+
+    // Tap Titans signature mechanic: % of Total Spirit DPS feeds directly into Slash Damage!
+    const dpsFeedRatio = this.getPerkBonusSum('dpsToSlash');
+    const dpsAdded = this.getTotalSpiritDps() * dpsFeedRatio;
+
+    return Math.max(1, (coreSlash + dpsAdded) * activeBerserkMult);
+  }
+
+  public getCritChance(): number {
+    let chance =
+      0.05 +
+      this.getSkinPassiveSum('critChance') +
+      this.getPerkBonusSum('critChance') +
+      this.getArtifactEffect('critChance');
+
+    const keen = this.state.skills.keen_edge;
+    if (keen && keen.level > 0 && keen.activeRemaining > 0) {
+      const def = ACTIVE_SKILLS.find((s) => s.id === 'keen_edge')!;
+      chance += def.getEffectValue(keen.level);
+    }
+    return Math.min(0.95, chance);
+  }
+
+  public getCritMultiplier(): number {
+    return (
+      3.0 +
+      this.getSkinPassiveSum('critMult') +
+      this.getPerkBonusSum('critDamage') +
+      this.getArtifactEffect('critDamage')
+    );
+  }
+
+  public getWeakSpotMultiplier(): number {
+    let mult = 2.2 + this.getArtifactEffect('weakSpotBonus');
+    const radar = this.state.skills.weakpoint_radar;
+    if (radar && radar.level > 0 && radar.activeRemaining > 0) {
+      const def = ACTIVE_SKILLS.find((s) => s.id === 'weakpoint_radar')!;
+      mult *= def.getEffectValue(radar.level);
+    }
+    return mult;
+  }
+
+  public getGoldMultiplier(): number {
+    return (
+      (1 + this.getSkinPassiveSum('goldMult')) *
+      (1 + this.getPerkBonusSum('goldMult')) *
+      (1 + this.getArtifactEffect('goldBonus'))
+    );
+  }
+
+  public getWavesPerStage(): number {
+    const reduction = Math.floor(this.getArtifactEffect('stageMonsterReduction'));
+    return Math.max(2, 5 - reduction);
+  }
+
+  public getBossDuration(): number {
+    return 30 + Math.round(this.getArtifactEffect('bossTimer'));
+  }
+
+  public getMimicChance(): number {
+    return Math.min(0.45, 0.03 + this.getArtifactEffect('mimicChance'));
+  }
+
+  public getSkillCooldownSeconds(def: ActiveSkillDef): number {
+    const cdr = Math.min(0.6, this.getArtifactEffect('cooldownReduction'));
+    return Math.max(8, Math.round(def.cooldown * (1 - cdr)));
+  }
+
+  // =========================================================================
+  // MONSTER & WAVE PROGRESSION
+  // =========================================================================
+
+  public isBossEncounter(): boolean {
+    return !this.state.farmingMode && this.state.waveInStage > this.getWavesPerStage();
+  }
+
+  public spawnEncounter(playEntranceSound = true): void {
+    const wavesPerStage = this.getWavesPerStage();
+    if (this.state.farmingMode && this.state.waveInStage > wavesPerStage) {
+      this.state.waveInStage = wavesPerStage;
+    }
+
+    const isBoss = !this.state.farmingMode && this.state.waveInStage > wavesPerStage;
+    const isMajorBoss = isBoss && this.state.stage % 5 === 0;
+    const isMimic = !isBoss && Math.random() < this.getMimicChance();
+
+    const baseHp = getMonsterBaseHp(this.state.stage);
+    let maxHp = baseHp;
+    if (isBoss) {
+      const bossHpRed = Math.min(0.6, this.getArtifactEffect('bossHpReduction'));
+      maxHp = Math.max(
+        10,
+        Math.round(baseHp * getBossHpMultiplier(this.state.stage) * (1 - bossHpRed))
+      );
+    } else if (isMimic) {
+      maxHp = Math.round(baseHp * 1.45);
+    } else {
+      // Slight variance across waves 1..N
+      maxHp = Math.max(10, Math.round(baseHp * (0.9 + (this.state.waveInStage - 1) * 0.06)));
+    }
+
+    let goldReward = getMonsterBaseGold(baseHp, this.state.stage) * this.getGoldMultiplier();
+    if (isBoss) {
+      goldReward *= isMajorBoss ? 7.5 : 4.2;
+    } else if (isMimic) {
+      goldReward *= 10;
+    }
+    goldReward = Math.max(1, Math.ceil(goldReward));
+
+    const identity = pickMonsterIdentity(
+      this.state.stage,
+      this.state.waveInStage,
+      isBoss,
+      isMimic
+    );
+    const biome = getBiomeForStage(this.state.stage);
+
+    this.monster = {
+      name: identity.name,
+      epithet: identity.epithet,
+      archetype: identity.archetype,
+      hp: maxHp,
+      maxHp,
+      goldReward,
+      isBoss,
+      isMajorBoss,
+      isMimic,
+      primaryColor: identity.primaryColor,
+      secondaryColor: identity.secondaryColor,
+      eyeColor: identity.eyeColor,
+      auraColor: isMajorBoss ? '#f43f5e' : isBoss ? '#fbbf24' : biome.accentGlow,
+      scale: isMajorBoss ? 1.24 : isBoss ? 1.13 : isMimic ? 0.94 : 0.96,
+      seed: identity.seed,
+      hitFlash: 0,
+      recoilX: 0,
+      recoilY: 0,
+      squash: 0,
+      spawnAnim: 0,
+      weakSpot: null,
+    };
+
+    if (isBoss) {
+      this.bossTimerMax = this.getBossDuration();
+      this.bossTimer = this.bossTimerMax;
+      this.weakSpotCooldown = 0.8;
+      if (playEntranceSound) {
+        sound.playBossEntrance();
+      }
+      this.showBanner(
+        isMajorBoss ? `★ WORLD BOSS — STAGE ${this.state.stage}` : `BOSS FIGHT — STAGE ${this.state.stage}`,
+        identity.name,
+        isMajorBoss ? '#fb7185' : '#fbbf24',
+        1.8
+      );
+    } else {
+      this.bossTimer = 0;
+      this.weakSpotCooldown = 1.8;
+    }
+
+    this.markUiDirty();
+  }
+
+  public showBanner(title: string, subtext: string, color = '#fbbf24', duration = 1.8): void {
+    this.bannerText = title;
+    this.bannerSubtext = subtext;
+    this.bannerColor = color;
+    this.bannerTimer = duration;
+  }
+
+  public challengeBoss(): void {
+    if (!this.state.farmingMode && this.isBossEncounter()) return;
+    this.state.farmingMode = false;
+    this.state.waveInStage = this.getWavesPerStage() + 1;
+    this.spawnEncounter(true);
+  }
+
+  public leaveBoss(): void {
+    if (!this.isBossEncounter()) return;
+    this.state.farmingMode = true;
+    this.state.waveInStage = this.getWavesPerStage();
+    this.spawnEncounter(false);
+  }
+
+  // =========================================================================
+  // COMBAT: CLICK SLASH, WEAK SPOTS, SPIRIT SLASHES & DEATH
+  // =========================================================================
+
+  public updateCursor(x: number, y: number): void {
+    this.cursorVx = x - this.cursorX;
+    this.cursorVy = y - this.cursorY;
+    this.cursorX = x;
+    this.cursorY = y;
+    this.cursorVisible = true;
+
+    const last = this.cursorTrail[this.cursorTrail.length - 1];
+    if (!last || Math.hypot(x - last.x, y - last.y) > 4) {
+      this.cursorTrail.push({ x, y, age: 0 });
+      if (this.cursorTrail.length > 18) {
+        this.cursorTrail.shift();
+      }
+    }
+
+    // Hovering your little sword cursor near dropped coins collects them immediately!
+    this.collectCoinsNear(x, y, 54);
+  }
+
+  public triggerCursorSwing(isCrit = false): void {
+    this.swingProgress = 0;
+    this.swingDir = -this.swingDir;
+    this.swingIsCrit = isCrit;
+  }
+
+  public performClickSlash(arenaX: number, arenaY: number): void {
+    this.state.stats.totalSlashes += 1;
+
+    // Check if the sword tip hit an active Weak Spot reticle!
+    let hitWeakSpot = false;
+    const ws = this.monster.weakSpot;
+    if (ws) {
+      const wsX = this.arena.monsterX + ws.offsetX * this.arena.monsterRadius;
+      const wsY = this.arena.monsterY + ws.offsetY * this.arena.monsterRadius;
+      const dist = Math.hypot(arenaX - wsX, arenaY - wsY);
+      if (dist <= ws.radius + 28) {
+        hitWeakSpot = true;
+        this.monster.weakSpot = null;
+        this.state.stats.weakSpotsHit += 1;
+        const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
+        this.weakSpotCooldown = radarActive ? 0.35 : 2.1 + Math.random() * 1.4;
+      }
+    }
+
+    const isCrit = hitWeakSpot || Math.random() < this.getCritChance();
+    if (isCrit) {
+      this.state.stats.totalCrits += 1;
+    }
+
+    let dmg = this.getSlashDamage();
+    if (isCrit) {
+      dmg *= this.getCritMultiplier();
+    }
+    if (hitWeakSpot) {
+      dmg *= this.getWeakSpotMultiplier();
+    }
+    dmg = Math.max(1, Math.round(dmg));
+
+    this.triggerCursorSwing(isCrit);
+    sound.playSlash(isCrit, hitWeakSpot);
+
+    const skin = this.getEquippedSwordSkin();
+    const berserkActive = this.state.skills.berserker_blade.activeRemaining > 0;
+
+    // Angle slash cleanly across the click point / toward monster center
+    const baseAngle =
+      this.swingDir > 0
+        ? -Math.PI * 0.24 + (Math.random() - 0.5) * 0.22
+        : -Math.PI * 0.76 + (Math.random() - 0.5) * 0.22;
+
+    const arcLength =
+      (isCrit ? 175 : 132) * (berserkActive ? 1.28 : 1) * (hitWeakSpot ? 1.18 : 1);
+
+    this.slashArcs.push({
+      x: arenaX,
+      y: arenaY,
+      angle: baseAngle,
+      length: arcLength,
+      thickness: isCrit ? 12 : 8,
+      color: berserkActive ? '#fde047' : skin.slashColor,
+      glow: berserkActive ? '#ef4444' : skin.slashGlow,
+      isCrit,
+      isWeakSpot: hitWeakSpot,
+      isSpirit: false,
+      isHeavenly: false,
+      life: 0,
+      maxLife: isCrit ? 0.24 : 0.17,
+    });
+
+    if (hitWeakSpot) {
+      // Cross-slash second arc on Weak Spot shatter!
+      this.slashArcs.push({
+        x: arenaX,
+        y: arenaY,
+        angle: baseAngle + Math.PI * 0.5,
+        length: arcLength * 0.92,
+        thickness: 11,
+        color: '#ffffff',
+        glow: '#ec4899',
+        isCrit: true,
+        isWeakSpot: true,
+        isSpirit: false,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.26,
+      });
+    }
+
+    // Spawn slash sparks around the impact point (clamped slightly toward monster body so clicking anywhere on arena connects visibly)
+    const dx = arenaX - this.arena.monsterX;
+    const dy = arenaY - this.arena.monsterY;
+    const d = Math.hypot(dx, dy);
+    const maxR = this.arena.monsterRadius * 0.85;
+    const hitX = d > maxR ? this.arena.monsterX + (dx / d) * maxR : arenaX;
+    const hitY = d > maxR ? this.arena.monsterY + (dy / d) * maxR : arenaY;
+
+    // If clicking far from the monster, also fire an energy blade wave on the monster!
+    if (d > this.arena.monsterRadius * 1.15) {
+      this.slashArcs.push({
+        x: hitX,
+        y: hitY,
+        angle: baseAngle,
+        length: arcLength * 0.85,
+        thickness: isCrit ? 10 : 7,
+        color: skin.slashColor,
+        glow: skin.slashGlow,
+        isCrit,
+        isWeakSpot: hitWeakSpot,
+        isSpirit: false,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.18,
+      });
+    }
+
+    this.spawnHitParticles(
+      hitX,
+      hitY,
+      hitWeakSpot ? '#f472b6' : isCrit ? '#fde047' : skin.slashColor,
+      hitWeakSpot ? 18 : isCrit ? 12 : 7
+    );
+
+    // Golden Plunder (Hand of Midas style!) bonus coin drop on click
+    const plunder = this.state.skills.golden_plunder;
+    if (plunder && plunder.level > 0 && plunder.activeRemaining > 0) {
+      const def = ACTIVE_SKILLS.find((s) => s.id === 'golden_plunder')!;
+      const bonusGold = Math.max(1, Math.ceil(this.monster.goldReward * def.getEffectValue(plunder.level)));
+      this.spawnCoins(hitX, hitY, bonusGold, 1);
+    } else if (hitWeakSpot) {
+      const wsGold = Math.max(1, Math.ceil(this.monster.goldReward * 0.25));
+      this.spawnCoins(hitX, hitY, wsGold, 2);
+    }
+
+    this.applyDamageToMonster(dmg, hitX, hitY, isCrit, hitWeakSpot, baseAngle);
+  }
+
+  private applyDamageToMonster(
+    amount: number,
+    hitX: number,
+    hitY: number,
+    isCrit: boolean,
+    isWeakSpot: boolean,
+    slashAngle: number,
+    showNumber = true
+  ): void {
+    this.monster.hp = Math.max(0, this.monster.hp - amount);
+    this.monster.hitFlash = 1;
+    const push = isWeakSpot ? 14 : isCrit ? 9 : 5;
+    this.monster.recoilX = Math.cos(slashAngle) * push * 0.45 + (Math.random() - 0.5) * push;
+    this.monster.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.35 - 2;
+    this.monster.squash = isCrit ? 0.12 : 0.06;
+
+    if (isWeakSpot) {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 9);
+    } else if (isCrit) {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 5);
+    }
+
+    if (showNumber && this.damageNumbers.length < 42) {
+      this.damageNumbers.push({
+        x: hitX + (Math.random() - 0.5) * 26,
+        y: hitY - 12,
+        vx: (Math.random() - 0.5) * 46,
+        vy: isWeakSpot ? -135 : isCrit ? -115 : -88,
+        text: formatNumber(amount),
+        subtext: isWeakSpot ? 'WEAK SPOT!' : isCrit ? 'CRIT!' : undefined,
+        color: isWeakSpot ? '#f472b6' : isCrit ? '#fde047' : '#f8fafc',
+        scale: isWeakSpot ? 1.42 : isCrit ? 1.24 : 0.96,
+        isCrit: isCrit || isWeakSpot,
+        life: 0,
+        maxLife: isWeakSpot ? 0.9 : 0.72,
+      });
+    }
+
+    if (this.monster.hp <= 0) {
+      this.onMonsterSlain(slashAngle);
+    }
+  }
+
+  private onMonsterSlain(killingSlashAngle: number): void {
+    const slain = this.monster;
+    this.state.stats.monstersSlain += 1;
+    if (slain.isBoss) {
+      this.state.stats.bossesSlain += 1;
+    }
+
+    sound.playMonsterKill(slain.isBoss);
+    this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 14 : 5);
+
+    // Add split/dissolve ghost animation!
+    this.dyingGhosts.push({
+      monster: { ...slain, weakSpot: null },
+      x: this.arena.monsterX,
+      y: this.arena.monsterY,
+      radius: this.arena.monsterRadius,
+      progress: 0,
+      slashAngle: killingSlashAngle,
+    });
+
+    // Death burst particles
+    this.spawnDeathExplosion(
+      this.arena.monsterX,
+      this.arena.monsterY,
+      slain.primaryColor,
+      slain.eyeColor,
+      slain.isBoss ? 34 : 16
+    );
+
+    // Drop scattering gold coins!
+    const coinCount = slain.isBoss ? 12 : slain.isMimic ? 14 : 5;
+    this.spawnCoins(this.arena.monsterX, this.arena.monsterY, slain.goldReward, coinCount);
+
+    // World Bosses (every 5 stages) also drop instant Boss Relics!
+    if (slain.isBoss && this.state.stage % 5 === 0) {
+      const relicDrop = Math.max(
+        1,
+        Math.ceil(
+          (1 + Math.floor(this.state.stage / 5)) * (1 + this.getArtifactEffect('relicBonus'))
+        )
+      );
+      this.state.relics += relicDrop;
+      this.state.totalRelicsEarned += relicDrop;
+      this.damageNumbers.push({
+        x: this.arena.monsterX,
+        y: this.arena.monsterY - this.arena.monsterRadius * 0.6,
+        vx: 0,
+        vy: -70,
+        text: `+${formatNumber(relicDrop)} RELIC${relicDrop > 1 ? 'S' : ''}!`,
+        color: '#c084fc',
+        scale: 1.35,
+        isCrit: true,
+        life: 0,
+        maxLife: 1.35,
+      });
+    }
+
+    // Advance wave or stage
+    const wavesPerStage = this.getWavesPerStage();
+    if (slain.isBoss) {
+      this.state.stage += 1;
+      if (this.state.stage > this.state.highestStage) {
+        this.state.highestStage = this.state.stage;
+      }
+      this.state.waveInStage = 1;
+      this.state.farmingMode = false;
+      this.checkSwordSkinUnlocks(false);
+    } else if (this.state.farmingMode) {
+      // Cycle waves 1..wavesPerStage while farming
+      this.state.waveInStage = (this.state.waveInStage % wavesPerStage) + 1;
+    } else {
+      this.state.waveInStage += 1;
+    }
+
+    this.spawnEncounter(true);
+    this.markUiDirty();
+  }
+
+  // =========================================================================
+  // COINS & PARTICLES
+  // =========================================================================
+
+  private spawnCoins(originX: number, originY: number, totalValue: number, count: number): void {
+    const safeCount = Math.max(1, Math.min(16, count));
+    const baseEach = Math.floor(totalValue / safeCount);
+    let remainder = totalValue - baseEach * safeCount;
+
+    for (let i = 0; i < safeCount; i++) {
+      const val = baseEach + (i === 0 ? remainder : 0);
+      remainder = 0;
+      if (val <= 0) continue;
+
+      if (this.coins.length >= 48) {
+        // Auto-bank excess coins if screen is already full of coins
+        this.addGold(val);
+        continue;
+      }
+
+      const spread = (Math.random() - 0.5) * 260;
+      this.coins.push({
+        x: originX + (Math.random() - 0.5) * 32,
+        y: originY + (Math.random() - 0.5) * 24,
+        vx: spread,
+        vy: -190 - Math.random() * 145,
+        groundY: this.arena.groundY + 6 + (Math.random() - 0.5) * 22,
+        value: val,
+        radius: safeCount >= 10 ? 10 : 9,
+        isGem: safeCount >= 12 && i % 4 === 0,
+        collected: false,
+        collectAnim: 0,
+        age: 0,
+        bounces: 0,
+      });
+    }
+  }
+
+  public collectCoinsNear(x: number, y: number, radius: number): void {
+    for (const c of this.coins) {
+      if (c.collected) continue;
+      if (Math.hypot(c.x - x, c.y - y) <= radius + c.radius) {
+        this.collectCoin(c);
+      }
+    }
+  }
+
+  private collectCoin(c: CoinDrop): void {
+    if (c.collected) return;
+    c.collected = true;
+    this.addGold(c.value);
+    sound.playCoin();
+  }
+
+  public addGold(amount: number): void {
+    if (amount <= 0) return;
+    this.state.gold += amount;
+    this.state.totalGoldEarned += amount;
+    this.markUiDirty();
+  }
+
+  private spawnHitParticles(x: number, y: number, color: string, count: number): void {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length > 160) break;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 90 + Math.random() * 240;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 35,
+        gravity: 340,
+        size: 2.5 + Math.random() * 3.5,
+        color,
+        alpha: 1,
+        life: 0,
+        maxLife: 0.25 + Math.random() * 0.22,
+        shape: i % 3 === 0 ? 'shard' : 'spark',
+        rotation: angle,
+        vRot: (Math.random() - 0.5) * 14,
+      });
+    }
+  }
+
+  private spawnDeathExplosion(
+    x: number,
+    y: number,
+    primaryColor: string,
+    accentColor: string,
+    count: number
+  ): void {
+    // Shockwave ring
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      gravity: 0,
+      size: this.arena.monsterRadius * 0.55,
+      color: accentColor,
+      alpha: 0.9,
+      life: 0,
+      maxLife: 0.38,
+      shape: 'ring',
+      rotation: 0,
+      vRot: 0,
+    });
+
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length > 190) break;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 80 + Math.random() * 310;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 40,
+        y: y + (Math.random() - 0.5) * 40,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 60,
+        gravity: 420,
+        size: 4 + Math.random() * 6,
+        color: i % 2 === 0 ? primaryColor : accentColor,
+        alpha: 1,
+        life: 0,
+        maxLife: 0.42 + Math.random() * 0.35,
+        shape: 'shard',
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 12,
+      });
+    }
+  }
+
+  private seedAmbientParticles(): void {
+    this.ambientParticles = [];
+    for (let i = 0; i < 24; i++) {
+      this.ambientParticles.push({
+        x: Math.random() * this.arena.width,
+        y: Math.random() * this.arena.height,
+        vx: (Math.random() - 0.5) * 16,
+        vy: -12 - Math.random() * 20,
+        gravity: 0,
+        size: 1.5 + Math.random() * 2.5,
+        color: '#6ee7b7',
+        alpha: 0.2 + Math.random() * 0.45,
+        life: Math.random() * 5,
+        maxLife: 5 + Math.random() * 4,
+        shape: 'ember',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+  }
+
+  // =========================================================================
+  // UPGRADES, SKILLS, ARMORY & PRESTIGE
+  // =========================================================================
+
+  public getSwordBulkBuyQuote(mode: BuyMode): { count: number; cost: number } {
+    let lvl = this.state.swordLevel;
+    if (mode === 'max') {
+      let count = 0;
+      let total = 0;
+      while (count < 1000) {
+        const nextCost = getSwordUpgradeCost(lvl + count);
+        if (total + nextCost > this.state.gold) break;
+        total += nextCost;
+        count++;
+      }
+      if (count === 0) {
+        return { count: 1, cost: getSwordUpgradeCost(lvl) };
+      }
+      return { count, cost: total };
+    }
+
+    let cost = 0;
+    for (let i = 0; i < mode; i++) {
+      cost += getSwordUpgradeCost(lvl + i);
+    }
+    return { count: mode, cost };
+  }
+
+  public upgradeSword(mode: BuyMode): boolean {
+    const quote = this.getSwordBulkBuyQuote(mode);
+    if (quote.count <= 0 || this.state.gold < quote.cost) return false;
+
+    this.state.gold -= quote.cost;
+    this.state.swordLevel += quote.count;
+    if (this.state.swordLevel > this.state.highestSwordLevel) {
+      this.state.highestSwordLevel = this.state.swordLevel;
+    }
+
+    sound.playUpgrade();
+    this.checkSwordSkinUnlocks(false);
+    this.markUiDirty();
+    return true;
+  }
+
+  public checkSwordSkinUnlocks(silent: boolean): void {
+    let newlyUnlocked: SwordSkinDef | null = null;
+    for (const skin of SWORD_SKINS) {
+      if (this.state.unlockedSwordIds.includes(skin.id)) continue;
+      if (
+        this.state.highestSwordLevel >= skin.unlockSwordLevel ||
+        this.state.highestStage >= skin.unlockStage
+      ) {
+        this.state.unlockedSwordIds.push(skin.id);
+        this.state.equippedSwordId = skin.id; // Auto-equip freshly forged blade!
+        newlyUnlocked = skin;
+      }
+    }
+    if (newlyUnlocked && !silent) {
+      this.showBanner(
+        'NEW SWORD CURSOR UNLOCKED!',
+        `${newlyUnlocked.name} (${newlyUnlocked.bonusLabel})`,
+        newlyUnlocked.slashColor,
+        2.5
+      );
+    }
+  }
+
+  public equipSwordSkin(skinId: string): boolean {
+    if (!this.state.unlockedSwordIds.includes(skinId)) return false;
+    this.state.equippedSwordId = skinId;
+    sound.playUpgrade();
+    this.markUiDirty();
+    return true;
+  }
+
+  public getSkillUpgradeCost(def: ActiveSkillDef): number {
+    const cur = this.state.skills[def.id]?.level ?? 0;
+    return Math.floor(def.baseCost * Math.pow(def.costMult, cur));
+  }
+
+  public buyOrUpgradeSkill(skillId: SkillId): boolean {
+    const def = ACTIVE_SKILLS.find((s) => s.id === skillId);
+    if (!def) return false;
+    if (this.state.swordLevel < def.unlockSwordLevel) return false;
+
+    const cost = this.getSkillUpgradeCost(def);
+    if (this.state.gold < cost) return false;
+
+    this.state.gold -= cost;
+    this.state.skills[skillId].level += 1;
+    sound.playUpgrade();
+    this.markUiDirty();
+    return true;
+  }
+
+  public activateSkill(skillId: SkillId): boolean {
+    const def = ACTIVE_SKILLS.find((s) => s.id === skillId);
+    if (!def) return false;
+    const st = this.state.skills[skillId];
+    if (!st || st.level <= 0) return false;
+    if (st.cooldownRemaining > 0 || st.activeRemaining > 0) return false;
+
+    const cd = this.getSkillCooldownSeconds(def);
+
+    if (skillId === 'heavenly_cleave') {
+      // Instant colossal overhead sky-blade strike!
+      st.cooldownRemaining = cd;
+      const dmg = Math.round(this.getSlashDamage() * def.getEffectValue(st.level));
+      sound.playHeavenlyCleave();
+      this.shakeIntensity = Math.max(this.shakeIntensity, 16);
+
+      this.slashArcs.push({
+        x: this.arena.monsterX,
+        y: this.arena.monsterY,
+        angle: -Math.PI * 0.5,
+        length: this.arena.monsterRadius * 3.1,
+        thickness: 26,
+        color: '#e0f2fe',
+        glow: '#38bdf8',
+        isCrit: true,
+        isWeakSpot: false,
+        isSpirit: false,
+        isHeavenly: true,
+        life: 0,
+        maxLife: 0.45,
+      });
+      this.spawnHitParticles(this.arena.monsterX, this.arena.monsterY, '#38bdf8', 28);
+      this.applyDamageToMonster(
+        dmg,
+        this.arena.monsterX,
+        this.arena.monsterY - 18,
+        true,
+        false,
+        -Math.PI * 0.5
+      );
+      this.markUiDirty();
+      return true;
+    }
+
+    st.activeRemaining = def.duration;
+    st.cooldownRemaining = cd;
+    sound.playUpgrade();
+
+    if (skillId === 'weakpoint_radar' && !this.monster.weakSpot) {
+      this.spawnWeakSpot();
+    }
+    this.markUiDirty();
+    return true;
+  }
+
+  public getSpiritBulkBuyQuote(
+    spirit: SpiritBladeDef,
+    mode: BuyMode
+  ): { count: number; cost: number } {
+    const cur = this.state.spiritLevels[spirit.id] ?? 0;
+    if (mode === 'max') {
+      let count = 0;
+      let total = 0;
+      while (count < 1000) {
+        const c = getSpiritUpgradeCost(spirit, cur + count);
+        if (total + c > this.state.gold) break;
+        total += c;
+        count++;
+      }
+      if (count === 0) {
+        return { count: 1, cost: getSpiritUpgradeCost(spirit, cur) };
+      }
+      return { count, cost: total };
+    }
+
+    let cost = 0;
+    for (let i = 0; i < mode; i++) {
+      cost += getSpiritUpgradeCost(spirit, cur + i);
+    }
+    return { count: mode, cost };
+  }
+
+  public upgradeSpirit(spiritId: string, mode: BuyMode): boolean {
+    const spirit = SPIRIT_BLADES.find((s) => s.id === spiritId);
+    if (!spirit) return false;
+    const quote = this.getSpiritBulkBuyQuote(spirit, mode);
+    if (quote.count <= 0 || this.state.gold < quote.cost) return false;
+
+    this.state.gold -= quote.cost;
+    this.state.spiritLevels[spirit.id] = (this.state.spiritLevels[spirit.id] ?? 0) + quote.count;
+    sound.playUpgrade();
+    this.markUiDirty();
+    return true;
+  }
+
+  public buySpiritPerk(spiritId: string, perkIndex: number): boolean {
+    const spirit = SPIRIT_BLADES.find((s) => s.id === spiritId);
+    if (!spirit) return false;
+    const perk = spirit.perks[perkIndex];
+    if (!perk) return false;
+
+    const curLvl = this.state.spiritLevels[spirit.id] ?? 0;
+    if (curLvl < perk.unlockLevel) return false;
+
+    const unlocked = this.state.unlockedPerks[spirit.id] ?? [];
+    if (unlocked.includes(perkIndex)) return false;
+
+    const cost = getSpiritPerkCost(spirit, perk);
+    if (this.state.gold < cost) return false;
+
+    this.state.gold -= cost;
+    this.state.unlockedPerks[spirit.id] = [...unlocked, perkIndex];
+    sound.playUpgrade();
+    this.markUiDirty();
+    return true;
+  }
+
+  // =========================================================================
+  // PRESTIGE (HUNT ASCENSION) & ARTIFACTS
+  // =========================================================================
+
+  public canPrestige(): boolean {
+    return this.state.swordLevel >= 80 || this.state.stage >= 10;
+  }
+
+  public getPendingPrestigeRelics(): number {
+    if (!this.canPrestige()) return 0;
+
+    const stageRelics =
+      this.state.stage >= 10
+        ? Math.pow(Math.max(1, this.state.stage - 7), 1.55)
+        : Math.max(1, Math.floor(this.state.stage / 3));
+
+    let totalSpiritLevels = 0;
+    for (const k of Object.keys(this.state.spiritLevels)) {
+      totalSpiritLevels += this.state.spiritLevels[k] ?? 0;
+    }
+    const levelRelics = Math.floor((this.state.swordLevel + totalSpiritLevels) / 140);
+    const mult = 1 + this.getArtifactEffect('relicBonus');
+
+    return Math.max(1, Math.floor((stageRelics + levelRelics) * mult));
+  }
+
+  public prestige(): number {
+    if (!this.canPrestige()) return 0;
+    const earned = this.getPendingPrestigeRelics();
+
+    this.state.relics += earned;
+    this.state.totalRelicsEarned += earned;
+    this.state.prestiges += 1;
+
+    // Reset run progress (preserve Relics, Artifacts, Unlocked Sword Skins, Stats!)
+    this.state.gold = 0;
+    this.state.stage = 1;
+    this.state.waveInStage = 1;
+    this.state.farmingMode = false;
+    this.state.swordLevel = 1;
+    this.state.spiritLevels = {};
+    this.state.unlockedPerks = {};
+    for (const sk of ACTIVE_SKILLS) {
+      this.state.skills[sk.id] = {
+        level: 0,
+        activeRemaining: 0,
+        cooldownRemaining: 0,
+      };
+    }
+
+    this.coins = [];
+    this.slashArcs = [];
+    this.dyingGhosts = [];
+    sound.playPrestige();
+    this.spawnEncounter(false);
+    this.showBanner(
+      'HUNT ASCENSION COMPLETE!',
+      `+${formatNumber(earned)} Boss Relics Forged`,
+      '#c084fc',
+      2.8
+    );
+    this.saveState();
+    this.markUiDirty();
+    return earned;
+  }
+
+  public getOwnedArtifactCount(): number {
+    return ARTIFACTS.filter((a) => (this.state.artifacts[a.id] ?? 0) > 0).length;
+  }
+
+  public getUnownedArtifacts(): ArtifactDef[] {
+    return ARTIFACTS.filter((a) => (this.state.artifacts[a.id] ?? 0) <= 0);
+  }
+
+  public getNextArtifactSummonCost(): number {
+    const owned = this.getOwnedArtifactCount();
+    return Math.max(1, Math.ceil(Math.pow(owned + 1, 1.65)));
+  }
+
+  public summonArtifact(): ArtifactDef | null {
+    const unowned = this.getUnownedArtifacts();
+    if (unowned.length === 0) return null;
+
+    const cost = this.getNextArtifactSummonCost();
+    if (this.state.relics < cost) return null;
+
+    this.state.relics -= cost;
+    const chosen = unowned[Math.floor(Math.random() * unowned.length)];
+    this.state.artifacts[chosen.id] = 1;
+    sound.playPrestige();
+    this.showBanner('ANCIENT ARTIFACT DISCOVERED!', chosen.name, chosen.color, 2.4);
+    this.saveState();
+    this.markUiDirty();
+    return chosen;
+  }
+
+  public upgradeArtifact(artifactId: string): boolean {
+    const def = ARTIFACTS.find((a) => a.id === artifactId);
+    if (!def) return false;
+    const cur = this.state.artifacts[def.id] ?? 0;
+    if (cur <= 0) return false;
+    if (def.maxLevel > 0 && cur >= def.maxLevel) return false;
+
+    const cost = def.costFormula(cur + 1);
+    if (this.state.relics < cost) return false;
+
+    this.state.relics -= cost;
+    this.state.artifacts[def.id] = cur + 1;
+    sound.playUpgrade();
+    this.markUiDirty();
+    return true;
+  }
+
+  // =========================================================================
+  // MAIN FRAME TICK
+  // =========================================================================
+
+  private spawnWeakSpot(): void {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 0.22 + Math.random() * 0.42;
+    const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
+    this.monster.weakSpot = {
+      offsetX: Math.cos(angle) * dist,
+      offsetY: Math.sin(angle) * dist * 0.85,
+      radius: radarActive ? 26 : 22,
+      life: 0,
+      maxLife: radarActive ? 4.5 : 3.4,
+      pulse: 0,
+    };
+  }
+
+  public update(dt: number): void {
+    const clampedDt = Math.min(0.1, Math.max(0, dt));
+
+    // 1. Cursor swing & trail decay
+    if (this.swingProgress < 1) {
+      this.swingProgress = Math.min(1, this.swingProgress + clampedDt / 0.115);
+    }
+    for (let i = this.cursorTrail.length - 1; i >= 0; i--) {
+      this.cursorTrail[i].age += clampedDt;
+      if (this.cursorTrail[i].age > 0.14) {
+        this.cursorTrail.splice(i, 1);
+      }
+    }
+
+    // 2. Active skill timers & cooldowns
+    let skillChanged = false;
+    for (const sk of ACTIVE_SKILLS) {
+      const st = this.state.skills[sk.id];
+      if (!st) continue;
+      if (st.activeRemaining > 0) {
+        st.activeRemaining = Math.max(0, st.activeRemaining - clampedDt);
+        if (st.activeRemaining === 0) skillChanged = true;
+      }
+      if (st.cooldownRemaining > 0) {
+        const beforeCeil = Math.ceil(st.cooldownRemaining);
+        st.cooldownRemaining = Math.max(0, st.cooldownRemaining - clampedDt);
+        if (Math.ceil(st.cooldownRemaining) !== beforeCeil) {
+          skillChanged = true;
+        }
+      }
+    }
+    if (skillChanged) {
+      this.markUiDirty();
+    }
+
+    // 3. Phantom Flurry active skill auto-slashes!
+    const flurry = this.state.skills.phantom_flurry;
+    if (flurry && flurry.level > 0 && flurry.activeRemaining > 0) {
+      const def = ACTIVE_SKILLS.find((s) => s.id === 'phantom_flurry')!;
+      const slashesPerSec = def.getEffectValue(flurry.level);
+      this.phantomSlashAccum += clampedDt * slashesPerSec;
+      while (this.phantomSlashAccum >= 1) {
+        this.phantomSlashAccum -= 1;
+        const ox = this.arena.monsterX + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
+        const oy = this.arena.monsterY + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
+        const ang = Math.random() * Math.PI * 2;
+        const dmg = Math.max(1, Math.round(this.getSlashDamage()));
+        this.slashArcs.push({
+          x: ox,
+          y: oy,
+          angle: ang,
+          length: 120,
+          thickness: 7,
+          color: '#e9d5ff',
+          glow: '#a855f7',
+          isCrit: false,
+          isWeakSpot: false,
+          isSpirit: true,
+          isHeavenly: false,
+          life: 0,
+          maxLife: 0.16,
+        });
+        this.applyDamageToMonster(dmg, ox, oy, false, false, ang, true);
+      }
+    }
+
+    // 4. Autonomous Spirit Blades DPS (no little characters — pure spectral slashes on the Boss!)
+    const totalDps = this.getTotalSpiritDps();
+    if (totalDps > 0 && this.monster.hp > 0) {
+      // Apply smooth continuous damage + periodic ghostly spirit slash visuals
+      const frameDmg = totalDps * clampedDt;
+      this.dpsSlashAccum += clampedDt;
+      if (this.dpsSlashAccum >= 0.28) {
+        const tickTime = this.dpsSlashAccum;
+        this.dpsSlashAccum = 0;
+        const tickDmg = Math.max(1, Math.round(totalDps * tickTime));
+        const ox = this.arena.monsterX + (Math.random() - 0.5) * this.arena.monsterRadius * 1.05;
+        const oy = this.arena.monsterY + (Math.random() - 0.5) * this.arena.monsterRadius * 0.95;
+        const ang = (Math.random() - 0.5) * Math.PI;
+
+        if (this.state.showSpiritSlashes && this.slashArcs.length < 22) {
+          // Pick color from highest owned spirit blade
+          let spiritColor = '#67e8f9';
+          let spiritGlow = '#0891b2';
+          for (let i = SPIRIT_BLADES.length - 1; i >= 0; i--) {
+            if ((this.state.spiritLevels[SPIRIT_BLADES[i].id] ?? 0) > 0) {
+              spiritColor = SPIRIT_BLADES[i].accentColor;
+              spiritGlow = SPIRIT_BLADES[i].glowColor;
+              break;
+            }
+          }
+          this.slashArcs.push({
+            x: ox,
+            y: oy,
+            angle: ang,
+            length: 92,
+            thickness: 5,
+            color: spiritColor,
+            glow: spiritGlow,
+            isCrit: false,
+            isWeakSpot: false,
+            isSpirit: true,
+            isHeavenly: false,
+            life: 0,
+            maxLife: 0.15,
+          });
+        }
+        this.applyDamageToMonster(tickDmg, ox, oy, false, false, ang, false);
+      } else {
+        // Keep HP bar buttery-smooth between 0.28s ticks when it wouldn't kill yet
+        if (this.monster.hp > frameDmg * 1.5) {
+          // Visual smoothing handled by 0.28s ticks to keep exact integer DPS match
+        }
+      }
+    }
+
+    // 5. Boss Fight countdown timer
+    if (this.monster.isBoss && this.bossTimer > 0) {
+      this.bossTimer = Math.max(0, this.bossTimer - clampedDt);
+      if (this.bossTimer <= 0 && this.monster.hp > 0) {
+        // Boss escaped -> enter Farming Mode (Tap Titans style!)
+        this.state.farmingMode = true;
+        this.state.waveInStage = this.getWavesPerStage();
+        this.showBanner(
+          'BOSS ESCAPED!',
+          'Farm Gold & Click "FIGHT BOSS" When Ready',
+          '#f97316',
+          2.4
+        );
+        this.spawnEncounter(false);
+        this.markUiDirty();
+      }
+    }
+
+    // 6. Monster spring recoil, hit flash & Weak Spot lifecycle
+    this.monster.spawnAnim = Math.min(1, this.monster.spawnAnim + clampedDt * 5.5);
+    this.monster.hitFlash = Math.max(0, this.monster.hitFlash - clampedDt * 7.5);
+    this.monster.recoilX *= Math.pow(0.001, clampedDt);
+    this.monster.recoilY *= Math.pow(0.001, clampedDt);
+    this.monster.squash *= Math.pow(0.002, clampedDt);
+
+    if (this.monster.weakSpot) {
+      this.monster.weakSpot.life += clampedDt;
+      this.monster.weakSpot.pulse += clampedDt * 8;
+      if (this.monster.weakSpot.life >= this.monster.weakSpot.maxLife) {
+        this.monster.weakSpot = null;
+        this.weakSpotCooldown = 2.0 + Math.random() * 1.6;
+      }
+    } else {
+      const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
+      this.weakSpotCooldown -= clampedDt * (radarActive ? 3.5 : 1);
+      if (this.weakSpotCooldown <= 0) {
+        this.spawnWeakSpot();
+      }
+    }
+
+    // 7. Dying monster split ghosts
+    for (let i = this.dyingGhosts.length - 1; i >= 0; i--) {
+      this.dyingGhosts[i].progress += clampedDt * 2.8;
+      if (this.dyingGhosts[i].progress >= 1) {
+        this.dyingGhosts.splice(i, 1);
+      }
+    }
+
+    // 8. Slash arcs
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      this.slashArcs[i].life += clampedDt;
+      if (this.slashArcs[i].life >= this.slashArcs[i].maxLife) {
+        this.slashArcs.splice(i, 1);
+      }
+    }
+
+    // 9. Floating damage numbers
+    for (let i = this.damageNumbers.length - 1; i >= 0; i--) {
+      const dn = this.damageNumbers[i];
+      dn.life += clampedDt;
+      dn.x += dn.vx * clampedDt;
+      dn.y += dn.vy * clampedDt;
+      dn.vy += 180 * clampedDt;
+      if (dn.life >= dn.maxLife) {
+        this.damageNumbers.splice(i, 1);
+      }
+    }
+
+    // 10. Coin physics & magnet collection
+    const pouchTargetX = 95;
+    const pouchTargetY = 28;
+    for (let i = this.coins.length - 1; i >= 0; i--) {
+      const c = this.coins[i];
+      c.age += clampedDt;
+
+      if (!c.collected) {
+        c.x += c.vx * clampedDt;
+        c.y += c.vy * clampedDt;
+        c.vy += 690 * clampedDt;
+
+        if (c.y >= c.groundY) {
+          c.y = c.groundY;
+          if (c.bounces < 2 && Math.abs(c.vy) > 65) {
+            c.vy = -c.vy * 0.44;
+            c.vx *= 0.62;
+            c.bounces += 1;
+          } else {
+            c.vy = 0;
+            c.vx *= 0.85;
+          }
+        }
+        // Keep inside arena bounds
+        if (c.x < 24) {
+          c.x = 24;
+          c.vx = Math.abs(c.vx) * 0.6;
+        } else if (c.x > this.arena.width - 24) {
+          c.x = this.arena.width - 24;
+          c.vx = -Math.abs(c.vx) * 0.6;
+        }
+
+        // Auto-collect after 1.15s on ground!
+        if (c.age >= 1.15) {
+          this.collectCoin(c);
+        }
+      } else {
+        c.collectAnim += clampedDt * 3.6;
+        c.x += (pouchTargetX - c.x) * Math.min(1, clampedDt * 12);
+        c.y += (pouchTargetY - c.y) * Math.min(1, clampedDt * 12);
+        if (c.collectAnim >= 1 || Math.hypot(c.x - pouchTargetX, c.y - pouchTargetY) < 18) {
+          this.coins.splice(i, 1);
+        }
+      }
+    }
+
+    // 11. Combat & ambient particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += clampedDt;
+      if (p.shape === 'ring') {
+        p.size += clampedDt * 420;
+      } else {
+        p.x += p.vx * clampedDt;
+        p.y += p.vy * clampedDt;
+        p.vy += p.gravity * clampedDt;
+        p.rotation += p.vRot * clampedDt;
+      }
+      if (p.life >= p.maxLife) {
+        this.particles.splice(i, 1);
+      }
+    }
+
+    const biome = getBiomeForStage(this.state.stage);
+    for (const ap of this.ambientParticles) {
+      ap.life += clampedDt;
+      ap.x += ap.vx * clampedDt;
+      ap.y += ap.vy * clampedDt;
+      ap.color = biome.particleColor;
+      if (ap.life >= ap.maxLife || ap.y < -10) {
+        ap.life = 0;
+        ap.x = Math.random() * this.arena.width;
+        ap.y = this.arena.height + 10;
+      }
+    }
+
+    // 12. Banner & screen shake decay
+    if (this.bannerTimer > 0) {
+      this.bannerTimer = Math.max(0, this.bannerTimer - clampedDt);
+    }
+    if (this.shakeIntensity > 0) {
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - clampedDt * 36);
+    }
+
+    // 13. Periodic autosave every 6 seconds
+    this.autoSaveAccum += clampedDt;
+    if (this.autoSaveAccum >= 6) {
+      this.autoSaveAccum = 0;
+      this.saveState();
+    }
+  }
+}

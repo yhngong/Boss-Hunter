@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Boss Hunter — Mouse Sword Clicker RPG</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- LEFT / TOP: BOSS ARENA STAGE -->
+      <section class="arena-section">
+        <canvas id="arena-canvas"></canvas>
+
+        <!-- Top Stage & Boss HUD Overlay -->
+        <header class="arena-hud-top">
+          <div class="top-row">
+            <div class="brand-cluster">
+              <span class="brand-title">BOSS HUNTER</span>
+              <span id="biome-label" class="biome-pill">Whispering Wilds</span>
+            </div>
+
+            <div class="stage-stepper">
+              <span id="stage-prev" class="stage-node muted">—</span>
+              <span id="stage-curr" class="stage-node current">STAGE 1</span>
+              <span id="stage-next" class="stage-node muted">2</span>
+            </div>
+
+            <div class="top-actions">
+              <button id="boss-toggle-btn" class="boss-action-btn hidden" type="button">
+                ⚔️ FIGHT BOSS
+              </button>
+              <button id="mute-btn" class="icon-btn" type="button" title="Toggle Sound">
+                🔊
+              </button>
+              <button id="stats-btn" class="icon-btn" type="button" title="Hunter Stats & Options">
+                📊
+              </button>
+            </div>
+          </div>
+
+          <!-- Monster / Boss Name, Wave Counter & HP Bar -->
+          <div class="monster-hud">
+            <div class="monster-title-row">
+              <div class="monster-names">
+                <span id="monster-name" class="monster-name">Mossback Hulker</span>
+                <span id="monster-epithet" class="monster-epithet">Whispering Wilds Lv.1</span>
+              </div>
+              <div id="wave-badge" class="wave-badge">1 / 5</div>
+            </div>
+
+            <div class="hp-bar-outer" id="hp-bar-outer">
+              <div class="hp-bar-fill" id="hp-bar-fill"></div>
+              <span class="hp-bar-text" id="hp-bar-text">22 / 22 HP</span>
+            </div>
+
+            <div class="boss-timer-wrap hidden" id="boss-timer-wrap">
+              <div class="boss-timer-bar">
+                <div class="boss-timer-fill" id="boss-timer-fill"></div>
+              </div>
+              <span class="boss-timer-label" id="boss-timer-label">30.0s</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- Hint Chip + Active 6-Skill Bar Docked at Arena Bottom -->
+        <div class="arena-hud-bottom">
+          <div class="slash-tip" id="slash-tip">
+            🗡️ Click anywhere on the arena to slash · Aim your sword tip at glowing <b>Weak Spots</b> for massive Crits!
+          </div>
+          <div class="skill-dock" id="skill-dock"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT / BOTTOM: HUNTER FORGE & UPGRADES -->
+      <aside class="panel-section">
+        <!-- Currency & Live Damage Readout -->
+        <div class="summary-header">
+          <div class="currency-grid">
+            <div class="currency-box gold-box">
+              <span class="coin-glyph" aria-hidden="true">$</span>
+              <div>
+                <div class="currency-label">GOLD BOUNTY</div>
+                <div class="currency-value" id="gold-value">0</div>
+              </div>
+            </div>
+            <div class="currency-box relic-box">
+              <span class="relic-glyph" aria-hidden="true">◆</span>
+              <div>
+                <div class="currency-label">BOSS RELICS</div>
+                <div class="currency-value" id="relic-value">0</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="dps-strip">
+            <div class="stat-pill">
+              <span class="stat-label">🗡️ Slash DMG</span>
+              <strong id="slash-dmg-value">1</strong>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">✨ Spirit DPS</span>
+              <strong id="spirit-dps-value">0</strong>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">🎯 Crit</span>
+              <strong id="crit-chance-value">5%</strong>
+            </div>
+          </div>
+
+          <!-- Navigation Tabs + Bulk Buy Multiplier -->
+          <div class="tabs-and-mult">
+            <nav class="tab-bar" role="tablist">
+              <button class="tab-btn active" data-tab="blade" type="button">⚔️ Blade</button>
+              <button class="tab-btn" data-tab="spirits" type="button">✨ Spirits</button>
+              <button class="tab-btn" data-tab="armory" type="button">🗡️ Armory</button>
+              <button class="tab-btn" data-tab="relics" type="button">🏆 Relics</button>
+            </nav>
+
+            <div class="buy-mode-bar" id="buy-mode-bar">
+              <button class="mult-btn active" data-mult="1" type="button">×1</button>
+              <button class="mult-btn" data-mult="10" type="button">×10</button>
+              <button class="mult-btn" data-mult="100" type="button">×100</button>
+              <button class="mult-btn" data-mult="max" type="button">MAX</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scrollable Upgrade Cards List -->
+        <div class="upgrade-list" id="upgrade-list"></div>
+      </aside>
+    </div>
+
+    <!-- STATS / OPTIONS / OFFLINE MODAL -->
+    <div class="modal-backdrop hidden" id="modal-backdrop">
+      <div class="modal-card" id="modal-card"></div>
+    </div>
+
+    <!-- ZERO-LATENCY LITTLE SWORD MOUSE CURSOR OVERLAY -->
+    <canvas id="cursor-canvas"></canvas>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -503,7 +503,7 @@ const RAW_SPIRITS: Array<{
 export const SPIRIT_BLADES: SpiritBladeDef[] = RAW_SPIRITS.map((raw, idx) => {
   // Steep exponential Tap Titans cost scaling across 16 tiers!
   const baseCost = Math.round(55 * Math.pow(8.4, idx));
-  const baseDps = Math.max(2, Math.round(2.4 * Math.pow(4.85, idx)));
+  const baseDps = Math.max(3, Math.round(3.6 * Math.pow(4.85, idx)));
   return {
     ...raw,
     baseCost,
@@ -957,7 +957,7 @@ export function getSwordUpgradeCost(level: number): number {
 }
 
 export function getBaseSwordSlashDamage(level: number): number {
-  const base = (0.95 + level * 0.65) * Math.pow(1.038, Math.max(0, level - 1));
+  const base = (1.425 + level * 0.975) * Math.pow(1.038, Math.max(0, level - 1));
   return base * getSwordMasteryMultiplier(level);
 }
 

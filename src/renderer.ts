@@ -629,10 +629,11 @@ export class GameRenderer {
     const pts = this.engine.heldCurvePoints;
     const prog = this.engine.curveChargeProgress;
     const skin = this.engine.getEquippedSwordSkin();
+    const ready = prog >= 1;
 
     ctx.save();
-    ctx.globalAlpha = Math.min(0.9, 0.25 + prog * 0.65);
-    const maxThick = prog > 0.72 ? 3 : prog > 0.4 ? 2 : 1;
+    ctx.globalAlpha = ready ? 0.92 : Math.min(0.8, 0.25 + prog * 0.55);
+    const maxThick = ready ? 3 : prog > 0.5 ? 2 : 1;
 
     for (let i = 1; i < pts.length; i++) {
       const u = i / (pts.length - 1);
@@ -643,12 +644,17 @@ export class GameRenderer {
       const x1 = p1.x / PIXEL_SCALE;
       const y1 = p1.y / PIXEL_SCALE;
       const segSteps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
-      const sz = Math.max(1, Math.round(maxThick * u));
+      const sz = Math.max(1, Math.round(maxThick * (0.4 + 0.6 * u)));
 
       for (let s = 0; s <= segSteps; s++) {
         const px = Math.round(x0 + ((x1 - x0) * s) / segSteps);
         const py = Math.round(y0 + ((y1 - y0) * s) / segSteps);
-        ctx.fillStyle = u > 0.78 && prog > 0.55 ? '#FFFFFF' : u > 0.4 ? skin.slashColor : skin.slashGlow;
+        ctx.fillStyle =
+          ready && u > 0.35
+            ? '#FFFFFF'
+            : u > 0.35
+              ? skin.slashColor
+              : skin.slashGlow;
         ctx.fillRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
       }
     }

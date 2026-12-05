@@ -580,8 +580,7 @@ export class GameEngine {
 
   public endBladeHold(): void {
     if (this.isBladeHeld && this.heldCurvePoints.length >= 6) {
-      const now = performance.now() / 1000;
-      this.evaluateHeldWideCurve(now, true);
+      this.evaluateHeldWideCurve(true);
     }
     this.isBladeHeld = false;
     this.heldCurvePoints = [];
@@ -609,32 +608,28 @@ export class GameEngine {
     // Hovering your pixel sword cursor near dropped coins collects/vacuums them!
     this.collectCoinsNear(x, y, 64);
 
-    if (!isBladeHeld || x >= this.arena.width) {
-      if (!isBladeHeld && this.heldCurvePoints.length > 0) {
+    if (!isBladeHeld) {
+      if (this.heldCurvePoints.length > 0) {
         this.endBladeHold();
       }
       return;
     }
 
-    // 1. Record exact held mouse drag path to unleash a custom-shaped Big Slash!
+    // 1. Record exact held mouse drag path; Big Slash only unleashes when you let go!
+    const clampedX = Math.min(this.arena.width - 4, Math.max(4, x));
     const now = performance.now() / 1000;
-    while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.85) {
-      this.heldCurvePoints.shift();
-    }
     const lastCurvePt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
-    if (!lastCurvePt || Math.hypot(x - lastCurvePt.x, y - lastCurvePt.y) >= 8) {
-      this.heldCurvePoints.push({ x, y, time: now });
-      if (this.heldCurvePoints.length > 85) {
+    if (!lastCurvePt || Math.hypot(clampedX - lastCurvePt.x, y - lastCurvePt.y) >= 8) {
+      this.heldCurvePoints.push({ x: clampedX, y, time: now });
+      if (this.heldCurvePoints.length > 180) {
         this.heldCurvePoints.shift();
       }
     }
 
-    if (this.evaluateHeldWideCurve(now, false)) {
-      return;
-    }
+    this.evaluateHeldWideCurve(false);
 
     // 2. Light straight-drag slashes only when dragging straight across the monster (not curving)
-    if (this.swipeCooldown <= 0 && this.curveChargeProgress < 0.26) {
+    if (x < this.arena.width && this.swipeCooldown <= 0 && this.curveChargeProgress < 0.26) {
       const distMoved = Math.hypot(x - prevX, y - prevY);
       const distToMonster = Math.hypot(x - this.monster.x, y - this.monster.y);
       const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 42;
@@ -646,7 +641,7 @@ export class GameEngine {
     }
   }
 
-  private evaluateHeldWideCurve(now: number, forceRelease: boolean): boolean {
+  private evaluateHeldWideCurve(isRelease: boolean): boolean {
     const pts = this.heldCurvePoints;
     if (pts.length < 6) {
       this.curveChargeProgress = 0;
@@ -737,19 +732,15 @@ export class GameEngine {
 
     this.curveChargeProgress = this.wideCurveCooldown > 0 ? 0 : bestProgress;
 
-    const lastPt = pts[pts.length - 1];
-    const pausedAtEnd = now - lastPt.time >= 0.08;
-    const completedHugeHoldSweep = bestLen >= 440;
-
     if (
+      isRelease &&
       bestProgress >= 1 &&
       bestStartIdx >= 0 &&
-      this.wideCurveCooldown <= 0 &&
-      (forceRelease || pausedAtEnd || completedHugeHoldSweep)
+      this.wideCurveCooldown <= 0
     ) {
       const arcSlice = pts.slice(bestStartIdx).map((p) => ({ x: p.x, y: p.y }));
-      this.wideCurveCooldown = 0.65;
-      this.heldCurvePoints = [{ x: lastPt.x, y: lastPt.y, time: now }];
+      this.wideCurveCooldown = 0.45;
+      this.heldCurvePoints = [];
       this.curveChargeProgress = 0;
       this.performWideCurveAttack(arcSlice, bestDiag);
       return true;
@@ -1915,16 +1906,8 @@ export class GameEngine {
         this.cursorTrail.splice(i, 1);
       }
     }
-    if (this.isBladeHeld && this.heldCurvePoints.length > 0) {
-      const now = performance.now() / 1000;
-      while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.85) {
-        this.heldCurvePoints.shift();
-      }
-      if (this.heldCurvePoints.length >= 6) {
-        this.evaluateHeldWideCurve(now, false);
-      } else {
-        this.curveChargeProgress = Math.max(0, this.curveChargeProgress - rawDt * 4);
-      }
+    if (!this.isBladeHeld && this.curveChargeProgress > 0) {
+      this.curveChargeProgress = 0;
     }
 
     // Combo & Blade Fever timers

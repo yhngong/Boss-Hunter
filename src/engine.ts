@@ -76,12 +76,9 @@ export class GameEngine {
   // Screen shake
   public shakeIntensity = 0;
 
-  // Combo & Blade Fever Overdrive state
+  // Slash Combo state
   public comboCount = 0;
   public comboTimer = 0;
-  public feverCharge = 0; // 0..100
-  public feverRemaining = 0;
-  public readonly feverMaxDuration = 6.5;
   public justCollectedGold = false;
 
   // Sword cursor runtime state
@@ -587,12 +584,23 @@ export class GameEngine {
     this.curveChargeProgress = 0;
   }
 
-  public endBladeHold(): void {
+  public endBladeHold(releaseX?: number, releaseY?: number): void {
     if (this.isBladeHeld) {
       if (this.swordSpinActive) {
         this.swordSpinActive = false;
         this.holdSpecialConsumed = true;
-      } else if (!this.holdSpecialConsumed && this.heldCurvePoints.length >= 6) {
+      } else if (!this.holdSpecialConsumed && this.heldCurvePoints.length >= 1) {
+        if (releaseX !== undefined && releaseY !== undefined) {
+          const clampedX = Math.min(this.arena.width - 4, Math.max(4, releaseX));
+          const lastPt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
+          if (Math.hypot(clampedX - lastPt.x, releaseY - lastPt.y) >= 4) {
+            this.heldCurvePoints.push({
+              x: clampedX,
+              y: releaseY,
+              time: performance.now() / 1000,
+            });
+          }
+        }
         this.evaluateHeldWideCurve(true);
       }
     }
@@ -659,13 +667,12 @@ export class GameEngine {
       }
     }
 
-    // 2. Record ONE clean wide-curve drag path (capped to single slash length); unleashes ONLY on release!
+    // 2. Record ONE clean drag path (capped to single slash length); unleashes ONLY on release!
     const now = performance.now() / 1000;
     const lastCurvePt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
-    if (!lastCurvePt || Math.hypot(clampedX - lastCurvePt.x, y - lastCurvePt.y) >= 8) {
+    if (!lastCurvePt || Math.hypot(clampedX - lastCurvePt.x, y - lastCurvePt.y) >= 6) {
       this.heldCurvePoints.push({ x: clampedX, y, time: now });
-      // Trim oldest points if path exceeds a single wide-slash length (~410px) so one hold = one clean slash
-      while (this.heldCurvePoints.length > 6) {
+      while (this.heldCurvePoints.length > 4) {
         let totalLen = 0;
         for (let i = 1; i < this.heldCurvePoints.length; i++) {
           totalLen += Math.hypot(
@@ -673,7 +680,7 @@ export class GameEngine {
             this.heldCurvePoints[i].y - this.heldCurvePoints[i - 1].y
           );
         }
-        if (totalLen <= 410) break;
+        if (totalLen <= 420) break;
         this.heldCurvePoints.shift();
       }
     }
@@ -683,9 +690,9 @@ export class GameEngine {
 
   private checkCircleToStartSpin(): boolean {
     const pts = this.spinTrackPoints;
-    if (pts.length < 10) return false;
+    if (pts.length < 11) return false;
 
-    for (let s = 0; s <= pts.length - 9; s++) {
+    for (let s = 0; s <= pts.length - 10; s++) {
       let minX = pts[s].x;
       let maxX = pts[s].x;
       let minY = pts[s].y;
@@ -715,8 +722,8 @@ export class GameEngine {
       const h = maxY - minY;
       const coherence = absTurn > 0.01 ? Math.abs(netTurn) / absTurn : 0;
 
-      // ~275+ degrees of continuous circular motion starts the sword spinning!
-      if (Math.abs(netTurn) >= 4.8 && coherence >= 0.68 && w >= 42 && h >= 42) {
+      // Require a genuine ~325+ degree full circle so normal curved slashes never get hijacked into spin!
+      if (Math.abs(netTurn) >= 5.65 && coherence >= 0.72 && w >= 46 && h >= 46) {
         this.swordSpinActive = true;
         this.swordSpinDir = netTurn >= 0 ? 1 : -1;
         this.spinArmDelay = 0.09;
@@ -767,20 +774,8 @@ export class GameEngine {
       this.state.stats.totalCrits += 1;
     }
 
-    if (this.feverRemaining <= 0) {
-      this.feverCharge = Math.min(100, this.feverCharge + (hitWeakSpot ? 22 : 15));
-      if (this.feverCharge >= 100) {
-        this.feverCharge = 0;
-        this.feverRemaining = this.feverMaxDuration;
-        this.shakeIntensity = Math.max(this.shakeIntensity, 12);
-        sound.playFeverTrigger();
-        this.showBanner('BLADE FEVER', '1.45X DAMAGE + TWIN OVERDRIVE SLASHES', '#d8d2c2', 1.7);
-      }
-    }
-
-    const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
     // Exact 10x Slash Damage on Spinning Sword connect!
-    let dmg = this.getSlashDamage() * 10 * this.getComboMultiplier() * feverMult;
+    let dmg = this.getSlashDamage() * 10 * this.getComboMultiplier();
     if (isCrit) {
       dmg *= this.getCritMultiplier();
     }
@@ -846,108 +841,39 @@ export class GameEngine {
 
   private evaluateHeldWideCurve(isRelease: boolean): boolean {
     const pts = this.heldCurvePoints;
-    if (pts.length < 6) {
+    if (pts.length < 2) {
       this.curveChargeProgress = 0;
       return false;
     }
 
-    let bestProgress = 0;
-    let bestStartIdx = -1;
-    let bestDiag = 0;
-    let bestLen = 0;
+    let pathLen = 0;
+    let minX = pts[0].x;
+    let maxX = pts[0].x;
+    let minY = pts[0].y;
+    let maxY = pts[0].y;
 
-    for (let s = 0; s <= pts.length - 6; s++) {
-      const count = pts.length - s;
-      let subLen = 0;
-      let minX = pts[s].x;
-      let maxX = pts[s].x;
-      let minY = pts[s].y;
-      let maxY = pts[s].y;
-      let meanX = 0;
-      let meanY = 0;
-      let absTurn = 0;
-      let sharpKinks = 0;
-
-      for (let i = s; i < pts.length; i++) {
-        const cur = pts[i];
-        meanX += cur.x;
-        meanY += cur.y;
-        if (cur.x < minX) minX = cur.x;
-        if (cur.x > maxX) maxX = cur.x;
-        if (cur.y < minY) minY = cur.y;
-        if (cur.y > maxY) maxY = cur.y;
-
-        if (i > s) {
-          subLen += Math.hypot(cur.x - pts[i - 1].x, cur.y - pts[i - 1].y);
-        }
-        if (i > s && i + 1 < pts.length) {
-          const vx1 = cur.x - pts[i - 1].x;
-          const vy1 = cur.y - pts[i - 1].y;
-          const vx2 = pts[i + 1].x - cur.x;
-          const vy2 = pts[i + 1].y - cur.y;
-          const dTheta = Math.atan2(vx1 * vy2 - vy1 * vx2, vx1 * vx2 + vy1 * vy2);
-          if (Math.abs(dTheta) > 2.35) sharpKinks++;
-          absTurn += Math.abs(dTheta);
-        }
-      }
-
-      if (sharpKinks > 1) continue;
-
-      meanX /= count;
-      meanY /= count;
-      let sxx = 0;
-      let syy = 0;
-      let sxy = 0;
-      for (let i = s; i < pts.length; i++) {
-        const dx = pts[i].x - meanX;
-        const dy = pts[i].y - meanY;
-        sxx += dx * dx;
-        syy += dy * dy;
-        sxy += dx * dy;
-      }
-      sxx /= count;
-      syy /= count;
-      sxy /= count;
-
-      // Minor-axis spread from 2x2 covariance accepts C-curves, arches, scoops, S-waves & loops while rejecting straight lines!
-      const trace = sxx + syy;
-      const det = Math.max(0, sxx * syy - sxy * sxy);
-      const disc = Math.sqrt(Math.max(0, trace * trace * 0.25 - det));
-      const lambdaMin = Math.max(0, trace * 0.5 - disc);
-      const minorWidth = Math.sqrt(lambdaMin) * 2.83;
-
-      const subDiag = Math.hypot(maxX - minX, maxY - minY);
-
-      const pLen = subLen / 185;
-      const pDiag = subDiag / 130;
-      const pMinor = minorWidth / 34;
-      const pTurn = absTurn / 0.85;
-      const progress = Math.min(1, Math.min(pLen, pDiag, pMinor, pTurn));
-
-      // Prefer the earliest start index that reaches full progress so the ENTIRE dragged curve shape is preserved!
-      if (progress > bestProgress || (progress >= 1 && bestProgress >= 1 && subLen > bestLen)) {
-        bestProgress = progress;
-        bestStartIdx = s;
-        bestDiag = subDiag;
-        bestLen = subLen;
+    for (let i = 0; i < pts.length; i++) {
+      const cur = pts[i];
+      if (cur.x < minX) minX = cur.x;
+      if (cur.x > maxX) maxX = cur.x;
+      if (cur.y < minY) minY = cur.y;
+      if (cur.y > maxY) maxY = cur.y;
+      if (i > 0) {
+        pathLen += Math.hypot(cur.x - pts[i - 1].x, cur.y - pts[i - 1].y);
       }
     }
 
-    this.curveChargeProgress = this.wideCurveCooldown > 0 ? 0 : bestProgress;
+    const bboxDiag = Math.hypot(maxX - minX, maxY - minY);
+    const progress = Math.min(1, Math.min(pathLen / 92, bboxDiag / 78));
 
-    if (
-      isRelease &&
-      !this.holdSpecialConsumed &&
-      bestProgress >= 1 &&
-      bestStartIdx >= 0 &&
-      this.wideCurveCooldown <= 0
-    ) {
-      const arcSlice = pts.slice(bestStartIdx).map((p) => ({ x: p.x, y: p.y }));
+    this.curveChargeProgress = progress;
+
+    if (isRelease && !this.holdSpecialConsumed && progress >= 1) {
+      const arcSlice = pts.map((p) => ({ x: p.x, y: p.y }));
       this.holdSpecialConsumed = true;
-      this.wideCurveCooldown = 0.45;
       this.heldCurvePoints = [];
       this.curveChargeProgress = 0;
-      this.performWideCurveAttack(arcSlice, bestDiag);
+      this.performWideCurveAttack(arcSlice, bboxDiag);
       return true;
     }
 
@@ -957,8 +883,20 @@ export class GameEngine {
   private smoothCurvePoints(
     pts: Array<{ x: number; y: number }>
   ): Array<{ x: number; y: number }> {
-    if (pts.length < 3) return pts;
+    if (pts.length < 2) return pts;
     let cur = pts;
+    if (cur.length === 2) {
+      const a = cur[0];
+      const b = cur[1];
+      cur = [
+        a,
+        { x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 },
+        { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 },
+        { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 },
+        b,
+      ];
+      return cur;
+    }
     for (let pass = 0; pass < 2; pass++) {
       const next: Array<{ x: number; y: number }> = [cur[0]];
       for (let i = 0; i < cur.length - 1; i++) {
@@ -1073,20 +1011,7 @@ export class GameEngine {
       this.state.stats.totalCrits += 1;
     }
 
-    if (this.feverRemaining <= 0) {
-      const gain = hitWeakSpot ? 20 : 12;
-      this.feverCharge = Math.min(100, this.feverCharge + gain);
-      if (this.feverCharge >= 100) {
-        this.feverCharge = 0;
-        this.feverRemaining = this.feverMaxDuration;
-        this.shakeIntensity = Math.max(this.shakeIntensity, 12);
-        sound.playFeverTrigger();
-        this.showBanner('BLADE FEVER', '1.45X DAMAGE + TWIN OVERDRIVE SLASHES', '#d8d2c2', 1.7);
-      }
-    }
-
-    const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
-    let dmg = this.getSlashDamage() * 7.5 * this.getComboMultiplier() * feverMult;
+    let dmg = this.getSlashDamage() * 7.5 * this.getComboMultiplier();
     if (isCrit) {
       dmg *= this.getCritMultiplier();
     }
@@ -1131,10 +1056,6 @@ export class GameEngine {
 
   public getComboMultiplier(): number {
     return 1 + Math.min(0.25, this.comboCount * 0.005);
-  }
-
-  public isFeverActive(): boolean {
-    return this.feverRemaining > 0;
   }
 
   public performClickSlash(
@@ -1207,24 +1128,10 @@ export class GameEngine {
       this.state.stats.totalCrits += 1;
     }
 
-    // Charge Blade Fever when not already in Fever!
-    if (this.feverRemaining <= 0) {
-      const gain = hitWeakSpot ? 14 : isFinisher ? 6 : isCrit ? 5 : 2.5;
-      this.feverCharge = Math.min(100, this.feverCharge + gain);
-      if (this.feverCharge >= 100) {
-        this.feverCharge = 0;
-        this.feverRemaining = this.feverMaxDuration;
-        this.shakeIntensity = Math.max(this.shakeIntensity, 12);
-        sound.playFeverTrigger();
-        this.showBanner('BLADE FEVER', '1.45X DAMAGE + TWIN OVERDRIVE SLASHES', '#d8d2c2', 1.7);
-      }
-    }
-
-    const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
     const finisherMult = isFinisher ? 1.85 : 1.0;
 
     let dmg =
-      this.getSlashDamage() * damageScale * this.getComboMultiplier() * feverMult * finisherMult;
+      this.getSlashDamage() * damageScale * this.getComboMultiplier() * finisherMult;
     if (isCrit) {
       dmg *= this.getCritMultiplier();
     }
@@ -1237,11 +1144,10 @@ export class GameEngine {
     sound.playSlash(isCrit, hitWeakSpot, isFinisher);
 
     const berserkActive = this.state.skills.berserker_blade.activeRemaining > 0;
-    const feverActive = this.feverRemaining > 0;
 
     const arcLength =
       (isCrit ? 195 : 148) *
-      (berserkActive || feverActive ? 1.2 : 1) *
+      (berserkActive ? 1.2 : 1) *
       (hitWeakSpot || isFinisher ? 1.15 : 1);
 
     this.slashArcs.push({
@@ -1260,8 +1166,8 @@ export class GameEngine {
       maxLife: isCrit ? 0.25 : 0.21,
     });
 
-    // Twin X-Cleave on Weak Spot, 5th-Hit Finisher, or Blade Fever (all matching equipped sword color!)
-    if (hitWeakSpot || isFinisher || feverActive) {
+    // Twin X-Cleave on Weak Spot or 5th-Hit Finisher (matching equipped sword color!)
+    if (hitWeakSpot || isFinisher) {
       this.slashArcs.push({
         x: arenaX,
         y: arenaY,
@@ -1311,7 +1217,7 @@ export class GameEngine {
       hitWeakSpot ? 22 : isFinisher ? 16 : isCrit ? 13 : 8
     );
 
-    // Bonus coin showers from Golden Plunder, Weak Spots, or Blade Fever!
+    // Bonus coin showers from Golden Plunder or Weak Spots!
     const plunder = this.state.skills.golden_plunder;
     if (plunder && plunder.level > 0 && plunder.activeRemaining > 0) {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'golden_plunder')!;
@@ -1320,9 +1226,6 @@ export class GameEngine {
     } else if (hitWeakSpot) {
       const wsGold = Math.max(1, Math.ceil(this.monster.goldReward * 0.3));
       this.spawnCoins(hitX, hitY, wsGold, 3);
-    } else if (feverActive && this.comboCount % 3 === 0) {
-      const feverGold = Math.max(1, Math.ceil(this.monster.goldReward * 0.15));
-      this.spawnCoins(hitX, hitY, feverGold, 2);
     }
 
     this.applyDamageToMonster(dmg, hitX, hitY, isCrit, hitWeakSpot, baseAngle, true, isFinisher);
@@ -2132,21 +2035,13 @@ export class GameEngine {
       this.curveChargeProgress = 0;
     }
 
-    // Combo & Blade Fever timers
+    // Slash Combo timer
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - rawDt);
       if (this.comboTimer === 0 && this.comboCount > 0) {
         this.comboCount = 0;
         this.markUiDirty();
       }
-    }
-    if (this.feverRemaining > 0) {
-      this.feverRemaining = Math.max(0, this.feverRemaining - rawDt);
-      if (this.feverRemaining === 0) {
-        this.markUiDirty();
-      }
-    } else if (this.feverCharge > 0 && this.comboCount === 0) {
-      this.feverCharge = Math.max(0, this.feverCharge - rawDt * 8);
     }
 
     const clampedDt = rawDt;

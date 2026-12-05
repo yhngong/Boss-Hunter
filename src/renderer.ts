@@ -401,11 +401,11 @@ export class GameRenderer {
       }
     }
 
-    // 8b. Live Held Wide-Curve Charge Ribbon (shows your wide curve building up!)
+    // 8b. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
     if (
       this.engine.isBladeHeld &&
-      this.engine.curveChargeProgress > 0.14 &&
-      this.engine.heldCurvePoints.length >= 3
+      this.engine.curveChargeProgress > 0.12 &&
+      this.engine.heldCurvePoints.length >= 2
     ) {
       this.drawHeldCurveChargeRibbon(ctx);
     }
@@ -911,7 +911,6 @@ export class GameRenderer {
     const tipPy = Math.round(this.engine.cursorY / PIXEL_SCALE);
 
     // 1. Pixel-Block Ribbon Trail following the sword tip (with smooth quick fade)!
-    const fever = this.engine.isFeverActive();
     const trail = this.engine.cursorTrail;
     for (let i = 0; i < trail.length; i++) {
       const pt = trail[i];
@@ -920,7 +919,7 @@ export class GameRenderer {
       ctx.globalAlpha = Math.max(0, 1 - pt.age / 0.1);
       const tx = Math.round(pt.x / PIXEL_SCALE);
       const ty = Math.round(pt.y / PIXEL_SCALE);
-      const sz = pt.age < 0.04 ? (fever ? 3 : 2) : 1;
+      const sz = pt.age < 0.04 ? 2 : 1;
       ctx.fillStyle = pt.age < 0.03 ? '#FFFFFF' : skin.slashColor;
       ctx.fillRect(tx, ty, sz, sz);
       ctx.restore();

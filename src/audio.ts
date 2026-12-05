@@ -307,26 +307,6 @@ class SoundSynth {
     });
   }
 
-  public playFeverTrigger(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      const t = now + i * 0.045;
-      osc.frequency.setValueAtTime(freq, t);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.15, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
-      osc.connect(gain);
-      gain.connect(this.out()!);
-      osc.start(t);
-      osc.stop(t + 0.3);
-    });
-  }
-
   public playHeavenlyCleave(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

@@ -51,9 +51,6 @@ const hpBarTextEl = document.getElementById('hp-bar-text')!;
 const bossTimerWrapEl = document.getElementById('boss-timer-wrap')!;
 const bossTimerFillEl = document.getElementById('boss-timer-fill')!;
 const bossTimerLabelEl = document.getElementById('boss-timer-label')!;
-const feverTagEl = document.getElementById('fever-tag')!;
-const feverWellEl = document.getElementById('fever-well')!;
-const feverFillEl = document.getElementById('fever-fill')!;
 const comboPillEl = document.getElementById('combo-pill')!;
 
 // Skill Dock & Forge Panel
@@ -131,9 +128,9 @@ window.addEventListener(
   { passive: true }
 );
 
-window.addEventListener('pointerup', () => {
+window.addEventListener('pointerup', (e) => {
   isArenaBladeHeld = false;
-  engine.endBladeHold();
+  engine.endBladeHold(e.clientX, e.clientY);
 });
 
 window.addEventListener('pointercancel', () => {
@@ -147,9 +144,10 @@ window.addEventListener('blur', () => {
 });
 
 window.addEventListener('pointerdown', (e) => {
-  engine.updateCursor(e.clientX, e.clientY, false);
   const target = e.target as HTMLElement | null;
-  if (target && target !== arenaCanvas) {
+  if (target === arenaCanvas) return;
+  engine.updateCursor(e.clientX, e.clientY, false);
+  if (target) {
     engine.triggerCursorSwing(false);
   }
 });
@@ -1176,19 +1174,6 @@ function updateFastHud(): void {
   const hpPct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 0;
   hpBarFillEl.style.width = `${hpPct}%`;
   hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
-
-  if (engine.isFeverActive()) {
-    feverTagEl.textContent = 'FEVER!';
-    feverTagEl.classList.add('fever-active');
-    feverWellEl.classList.add('fever-active');
-    const fPct = Math.max(0, Math.min(100, (engine.feverRemaining / engine.feverMaxDuration) * 100));
-    feverFillEl.style.width = `${fPct}%`;
-  } else {
-    feverTagEl.textContent = 'FEVER';
-    feverTagEl.classList.remove('fever-active');
-    feverWellEl.classList.remove('fever-active');
-    feverFillEl.style.width = `${Math.max(0, Math.min(100, engine.feverCharge))}%`;
-  }
 
   if (engine.comboCount >= 2) {
     const bonusPct = Math.min(25, Math.floor(engine.comboCount * 0.5));

@@ -232,6 +232,61 @@ class SoundSynth {
     }
   }
 
+  public playSpinCharge(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const notes = [440, 659.25, 880, 1174.66];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + i * 0.028;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.25, t + 0.09);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      osc.connect(g);
+      g.connect(this.out()!);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    });
+  }
+
+  public playSpinStrike(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(220, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + 0.22);
+    const subG = ctx.createGain();
+    subG.gain.setValueAtTime(0.3, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    sub.connect(subG);
+    subG.connect(this.out()!);
+    sub.start(now);
+    sub.stop(now + 0.25);
+
+    [523.25, 783.99, 1046.5].forEach((freq, i) => {
+      const bell = ctx.createOscillator();
+      bell.type = 'square';
+      const t = now + i * 0.022;
+      bell.frequency.setValueAtTime(freq, t);
+      bell.frequency.exponentialRampToValueAtTime(freq * 0.82, t + 0.22);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      bell.connect(g);
+      g.connect(this.out()!);
+      bell.start(t);
+      bell.stop(t + 0.25);
+    });
+  }
+
   public playArmorBreak(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

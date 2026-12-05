@@ -277,7 +277,8 @@ export class GameRenderer {
     // 5. Current Live Jumping 48x48 Pixel Monster / Boss!
     const m = this.engine.monster;
     if (m && m.hp > 0) {
-      const frame: 0 | 1 = Math.floor(this.clock * 3.2) % 2 === 0 ? 0 : 1;
+      const frame: 0 | 1 =
+        m.stunTimer > 0 ? 0 : Math.floor(this.clock * 3.2) % 2 === 0 ? 0 : 1;
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
@@ -343,6 +344,22 @@ export class GameRenderer {
         const blinkOn = Math.floor(this.clock * 12) % 4 !== 0;
         if (blinkOn) {
           this.drawPixelWeakSpot(ctx, wx, wy, Math.max(6, Math.round(ws.radius / PIXEL_SCALE)));
+        }
+      }
+
+      // 6b. Orbiting 16-Bit Pixel Stun Stars when Boss is stunned!
+      if (m.stunTimer > 0) {
+        const crownY = Math.round(drawPy - h * 0.5 - 4);
+        const orbitRx = Math.max(10, Math.round(w * 0.34));
+        for (let st = 0; st < 3; st++) {
+          const ang = this.clock * 6.5 + (st * Math.PI * 2) / 3;
+          const sx = Math.round(drawPx + Math.cos(ang) * orbitRx);
+          const sy = Math.round(crownY + Math.sin(ang) * 3.5);
+          ctx.fillStyle = OUTLINE;
+          ctx.fillRect(sx - 2, sy - 2, 5, 5);
+          ctx.fillStyle = st % 2 === 0 ? '#FFE44D' : '#FFFFFF';
+          ctx.fillRect(sx - 1, sy, 3, 1);
+          ctx.fillRect(sx, sy - 1, 1, 3);
         }
       }
     }
@@ -920,10 +937,43 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 2. Render 24x24 Pixel Sword Sprite + Afterimage Ghosts!
+    // 2. Render 24x24 Pixel Sword Sprite + Spinning Cyclone / Swing Afterimages!
     const sp = this.engine.swingProgress;
     ctx.save();
     ctx.translate(tipPx, tipPy);
+
+    if (this.engine.swordSpinActive) {
+      const spinAng = this.engine.swordSpinAngle;
+      const dir = this.engine.swordSpinDir;
+
+      // Pixel cyclone slash ring whirling around cursor!
+      for (let b = 0; b < 2; b++) {
+        const base = spinAng + b * Math.PI;
+        for (let s = 0; s < 14; s++) {
+          const u = s / 13;
+          const a = base - dir * u * 1.9;
+          const rx = Math.round(Math.cos(a) * 14);
+          const ry = Math.round(Math.sin(a) * 14);
+          ctx.fillStyle = u < 0.22 ? '#FFFFFF' : u < 0.65 ? skin.slashColor : skin.slashGlow;
+          const sz = u < 0.45 ? 2 : 1;
+          ctx.fillRect(rx - Math.floor(sz / 2), ry - Math.floor(sz / 2), sz, sz);
+        }
+      }
+
+      // 3 spinning afterimage swords around center!
+      for (const lag of [0.95, 0.6, 0.3]) {
+        ctx.save();
+        ctx.globalAlpha = lag === 0.95 ? 0.2 : lag === 0.6 ? 0.34 : 0.52;
+        ctx.rotate(spinAng - dir * lag);
+        ctx.drawImage(sprite, -12, -12);
+        ctx.restore();
+      }
+
+      ctx.rotate(spinAng);
+      ctx.drawImage(sprite, -12, -12);
+      ctx.restore();
+      return;
+    }
 
     if (sp < 1) {
       let swingAngleOffset = 0;

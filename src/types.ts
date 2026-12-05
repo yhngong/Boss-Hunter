@@ -189,6 +189,7 @@ export interface MonsterInstance {
   seed: number;
   hitFlash: number;
   hurtTimer: number;
+  stunTimer: number;
   recoilX: number;
   recoilY: number;
   squash: number;

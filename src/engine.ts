@@ -95,13 +95,18 @@ export class GameEngine {
   public swingDir = 1; // alternates 1 / -1
   public swingIsCrit = false;
   public swingIsFinisher = false;
-  private swipeCooldown = 0;
 
-  // Held wide-curve big attack gesture state
+  // Held gesture state: Wide-Curve Release Big Slash + Hold-Circle Spinning Sword!
   public isBladeHeld = false;
+  private holdSpecialConsumed = false;
   public heldCurvePoints: Array<{ x: number; y: number; time: number }> = [];
+  private spinTrackPoints: Array<{ x: number; y: number }> = [];
   public curveChargeProgress = 0;
   public wideCurveCooldown = 0;
+  public swordSpinActive = false;
+  public swordSpinAngle = 0;
+  public swordSpinDir = 1;
+  private spinArmDelay = 0;
 
   // Timers & accumulators
   private dpsSlashAccum = 0;
@@ -516,6 +521,7 @@ export class GameEngine {
       seed: identity.seed,
       hitFlash: 0,
       hurtTimer: 0,
+      stunTimer: 0,
       recoilX: 0,
       recoilY: 0,
       squash: -0.1,
@@ -573,17 +579,27 @@ export class GameEngine {
 
   public beginBladeHold(x: number, y: number): void {
     this.isBladeHeld = true;
+    this.holdSpecialConsumed = false;
+    this.swordSpinActive = false;
     const now = performance.now() / 1000;
     this.heldCurvePoints = [{ x, y, time: now }];
+    this.spinTrackPoints = [{ x, y }];
     this.curveChargeProgress = 0;
   }
 
   public endBladeHold(): void {
-    if (this.isBladeHeld && this.heldCurvePoints.length >= 6) {
-      this.evaluateHeldWideCurve(true);
+    if (this.isBladeHeld) {
+      if (this.swordSpinActive) {
+        this.swordSpinActive = false;
+        this.holdSpecialConsumed = true;
+      } else if (!this.holdSpecialConsumed && this.heldCurvePoints.length >= 6) {
+        this.evaluateHeldWideCurve(true);
+      }
     }
     this.isBladeHeld = false;
+    this.swordSpinActive = false;
     this.heldCurvePoints = [];
+    this.spinTrackPoints = [];
     this.curveChargeProgress = 0;
   }
 
@@ -609,36 +625,223 @@ export class GameEngine {
     this.collectCoinsNear(x, y, 64);
 
     if (!isBladeHeld) {
-      if (this.heldCurvePoints.length > 0) {
+      if (this.heldCurvePoints.length > 0 || this.swordSpinActive) {
         this.endBladeHold();
       }
       return;
     }
 
-    // 1. Record exact held mouse drag path; Big Slash only unleashes when you let go!
+    if (this.holdSpecialConsumed) {
+      return;
+    }
+
+    // If sword is already spinning from a held circle, check if mouse connects with enemy!
+    if (this.swordSpinActive) {
+      if (this.spinArmDelay <= 0 && this.monster && this.monster.hp > 0) {
+        const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 44;
+        if (Math.hypot(x - this.monster.x, y - this.monster.y) <= hitReach) {
+          this.performSpinningSwordStrike(x, y);
+        }
+      }
+      return;
+    }
+
+    // 1. Track circular rotation while holding (without releasing) -> ignites Spinning Sword!
     const clampedX = Math.min(this.arena.width - 4, Math.max(4, x));
+    const lastSpinPt = this.spinTrackPoints[this.spinTrackPoints.length - 1];
+    if (!lastSpinPt || Math.hypot(clampedX - lastSpinPt.x, y - lastSpinPt.y) >= 7) {
+      this.spinTrackPoints.push({ x: clampedX, y });
+      if (this.spinTrackPoints.length > 72) {
+        this.spinTrackPoints.shift();
+      }
+      if (this.checkCircleToStartSpin()) {
+        return;
+      }
+    }
+
+    // 2. Record ONE clean wide-curve drag path (capped to single slash length); unleashes ONLY on release!
     const now = performance.now() / 1000;
     const lastCurvePt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
     if (!lastCurvePt || Math.hypot(clampedX - lastCurvePt.x, y - lastCurvePt.y) >= 8) {
       this.heldCurvePoints.push({ x: clampedX, y, time: now });
-      if (this.heldCurvePoints.length > 180) {
+      // Trim oldest points if path exceeds a single wide-slash length (~410px) so one hold = one clean slash
+      while (this.heldCurvePoints.length > 6) {
+        let totalLen = 0;
+        for (let i = 1; i < this.heldCurvePoints.length; i++) {
+          totalLen += Math.hypot(
+            this.heldCurvePoints[i].x - this.heldCurvePoints[i - 1].x,
+            this.heldCurvePoints[i].y - this.heldCurvePoints[i - 1].y
+          );
+        }
+        if (totalLen <= 410) break;
         this.heldCurvePoints.shift();
       }
     }
 
     this.evaluateHeldWideCurve(false);
+  }
 
-    // 2. Light straight-drag slashes only when dragging straight across the monster (not curving)
-    if (x < this.arena.width && this.swipeCooldown <= 0 && this.curveChargeProgress < 0.26) {
-      const distMoved = Math.hypot(x - prevX, y - prevY);
-      const distToMonster = Math.hypot(x - this.monster.x, y - this.monster.y);
-      const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 42;
-      if (distMoved >= 40 && distToMonster <= hitReach) {
-        this.swipeCooldown = 0.19;
-        const swipeAngle = Math.atan2(y - prevY, x - prevX);
-        this.performClickSlash(x, y, swipeAngle, 0.75);
+  private checkCircleToStartSpin(): boolean {
+    const pts = this.spinTrackPoints;
+    if (pts.length < 10) return false;
+
+    for (let s = 0; s <= pts.length - 9; s++) {
+      let minX = pts[s].x;
+      let maxX = pts[s].x;
+      let minY = pts[s].y;
+      let maxY = pts[s].y;
+      let netTurn = 0;
+      let absTurn = 0;
+
+      for (let i = s; i < pts.length; i++) {
+        const cur = pts[i];
+        if (cur.x < minX) minX = cur.x;
+        if (cur.x > maxX) maxX = cur.x;
+        if (cur.y < minY) minY = cur.y;
+        if (cur.y > maxY) maxY = cur.y;
+
+        if (i > s && i + 1 < pts.length) {
+          const vx1 = cur.x - pts[i - 1].x;
+          const vy1 = cur.y - pts[i - 1].y;
+          const vx2 = pts[i + 1].x - cur.x;
+          const vy2 = pts[i + 1].y - cur.y;
+          const dTheta = Math.atan2(vx1 * vy2 - vy1 * vx2, vx1 * vx2 + vy1 * vy2);
+          netTurn += dTheta;
+          absTurn += Math.abs(dTheta);
+        }
+      }
+
+      const w = maxX - minX;
+      const h = maxY - minY;
+      const coherence = absTurn > 0.01 ? Math.abs(netTurn) / absTurn : 0;
+
+      // ~275+ degrees of continuous circular motion starts the sword spinning!
+      if (Math.abs(netTurn) >= 4.8 && coherence >= 0.68 && w >= 42 && h >= 42) {
+        this.swordSpinActive = true;
+        this.swordSpinDir = netTurn >= 0 ? 1 : -1;
+        this.spinArmDelay = 0.09;
+        this.heldCurvePoints = [];
+        this.curveChargeProgress = 0;
+        sound.playSpinCharge();
+        return true;
       }
     }
+
+    return false;
+  }
+
+  private performSpinningSwordStrike(arenaX: number, arenaY: number): void {
+    const skin = this.getEquippedSwordSkin();
+    this.swordSpinActive = false;
+    this.holdSpecialConsumed = true;
+    this.heldCurvePoints = [];
+    this.spinTrackPoints = [];
+    this.curveChargeProgress = 0;
+
+    this.state.stats.totalSlashes += 1;
+    this.comboCount += 3;
+    this.comboTimer = 2.8;
+
+    // Stun the enemy so they cannot move or jump!
+    this.monster.stunTimer = Math.max(this.monster.stunTimer, 2.6);
+    this.monster.vx = 0;
+    this.monster.vy = 0;
+    this.monster.crouchTimer = 0;
+
+    let hitWeakSpot = false;
+    const ws = this.monster.weakSpot;
+    if (ws) {
+      const wsX = this.monster.x + ws.offsetX * this.arena.monsterRadius;
+      const wsY = this.monster.y + ws.offsetY * this.arena.monsterRadius;
+      if (Math.hypot(arenaX - wsX, arenaY - wsY) <= ws.radius + 54) {
+        hitWeakSpot = true;
+        this.monster.weakSpot = null;
+        this.state.stats.weakSpotsHit += 1;
+        const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
+        this.weakSpotCooldown = radarActive ? 0.5 : 2.6 + Math.random() * 1.4;
+      }
+    }
+
+    const isCrit = hitWeakSpot || Math.random() < this.getCritChance();
+    if (isCrit) {
+      this.state.stats.totalCrits += 1;
+    }
+
+    if (this.feverRemaining <= 0) {
+      this.feverCharge = Math.min(100, this.feverCharge + (hitWeakSpot ? 22 : 15));
+      if (this.feverCharge >= 100) {
+        this.feverCharge = 0;
+        this.feverRemaining = this.feverMaxDuration;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+        sound.playFeverTrigger();
+        this.showBanner('BLADE FEVER', '1.45X DAMAGE + TWIN OVERDRIVE SLASHES', '#d8d2c2', 1.7);
+      }
+    }
+
+    const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
+    // Exact 10x Slash Damage on Spinning Sword connect!
+    let dmg = this.getSlashDamage() * 10 * this.getComboMultiplier() * feverMult;
+    if (isCrit) {
+      dmg *= this.getCritMultiplier();
+    }
+    if (hitWeakSpot) {
+      dmg *= this.getWeakSpotMultiplier();
+    }
+    dmg = Math.max(5, Math.round(dmg));
+
+    const hitX = this.monster.x;
+    const hitY = this.monster.y;
+
+    this.triggerCursorSwing(true, true);
+    sound.playSpinStrike();
+    this.shakeIntensity = Math.max(this.shakeIntensity, 14);
+
+    // 4-blade cyclone slash burst on impact (in your equipped sword's slash colors!)
+    for (let k = 0; k < 4; k++) {
+      this.slashArcs.push({
+        x: hitX,
+        y: hitY,
+        angle: this.swordSpinAngle + (k * Math.PI) / 2,
+        length: this.arena.monsterRadius * 2.25,
+        thickness: 18,
+        color: skin.slashColor,
+        glow: skin.slashGlow,
+        isCrit: true,
+        isWeakSpot: hitWeakSpot,
+        isSpirit: false,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.16,
+      });
+    }
+
+    this.monster.wounds.push(
+      {
+        offsetX: 0,
+        offsetY: 0,
+        angle: Math.PI * 0.25,
+        length: 64,
+        color: skin.slashColor,
+        life: 0,
+        maxLife: 0.24,
+      },
+      {
+        offsetX: 0,
+        offsetY: 0,
+        angle: -Math.PI * 0.25,
+        length: 64,
+        color: skin.slashColor,
+        life: 0,
+        maxLife: 0.24,
+      }
+    );
+    while (this.monster.wounds.length > 8) {
+      this.monster.wounds.shift();
+    }
+
+    this.spawnHitParticles(hitX, hitY, skin.slashColor, 28);
+    this.applyDamageToMonster(dmg, hitX, hitY, true, hitWeakSpot, this.swordSpinAngle, true, true);
+    this.markUiDirty();
   }
 
   private evaluateHeldWideCurve(isRelease: boolean): boolean {
@@ -734,11 +937,13 @@ export class GameEngine {
 
     if (
       isRelease &&
+      !this.holdSpecialConsumed &&
       bestProgress >= 1 &&
       bestStartIdx >= 0 &&
       this.wideCurveCooldown <= 0
     ) {
       const arcSlice = pts.slice(bestStartIdx).map((p) => ({ x: p.x, y: p.y }));
+      this.holdSpecialConsumed = true;
       this.wideCurveCooldown = 0.45;
       this.heldCurvePoints = [];
       this.curveChargeProgress = 0;
@@ -1751,6 +1956,14 @@ export class GameEngine {
     const m = this.monster;
     if (!m || m.hp <= 0) return;
 
+    // Stunned enemies are completely frozen in place and cannot jump or move!
+    if (m.stunTimer > 0) {
+      m.vx = 0;
+      m.vy = 0;
+      m.crouchTimer = 0;
+      return;
+    }
+
     const r = this.arena.monsterRadius * m.scale;
     const restY = this.arena.groundY - r * 0.75;
     const minX = Math.max(76, r * 0.92);
@@ -1893,9 +2106,18 @@ export class GameEngine {
   public update(dt: number): void {
     const rawDt = Math.min(0.1, Math.max(0, dt));
 
-    // Cursor swing, swipe cooldown & trail
-    this.swipeCooldown = Math.max(0, this.swipeCooldown - rawDt);
+    // Cursor swing, spinning sword cyclone & trail
     this.wideCurveCooldown = Math.max(0, this.wideCurveCooldown - rawDt);
+    if (this.swordSpinActive) {
+      this.swordSpinAngle += rawDt * 34 * this.swordSpinDir;
+      this.spinArmDelay = Math.max(0, this.spinArmDelay - rawDt);
+      if (this.spinArmDelay <= 0 && this.monster && this.monster.hp > 0) {
+        const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 44;
+        if (Math.hypot(this.cursorX - this.monster.x, this.cursorY - this.monster.y) <= hitReach) {
+          this.performSpinningSwordStrike(this.cursorX, this.cursorY);
+        }
+      }
+    }
     if (this.swingProgress < 1) {
       const swingDuration = this.swingIsFinisher ? 0.15 : 0.1;
       this.swingProgress = Math.min(1, this.swingProgress + rawDt / swingDuration);
@@ -2051,7 +2273,8 @@ export class GameEngine {
       }
     }
 
-    // 6. Monster dynamic jumping physics, recoil, hit flash, wounds & Weak Spot lifecycle!
+    // 6. Monster dynamic jumping physics, stun, recoil, hit flash, wounds & Weak Spot lifecycle!
+    this.monster.stunTimer = Math.max(0, this.monster.stunTimer - clampedDt);
     this.updateMonsterJumpPhysics(clampedDt);
     this.monster.spawnAnim = Math.min(1, this.monster.spawnAnim + clampedDt * 5.5);
     this.monster.hitFlash = Math.max(0, this.monster.hitFlash - clampedDt);

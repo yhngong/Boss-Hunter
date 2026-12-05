@@ -398,19 +398,7 @@ export class GameRenderer {
       this.drawPixelSlashArc(ctx, arc);
     }
 
-    // 10. Crisp 8-Bit Bitmap Damage Numbers!
-    for (const dn of this.engine.damageNumbers) {
-      const t = dn.life / dn.maxLife;
-      if (t > 0.85 && Math.floor(t * 30) % 2 === 0) continue; // Classic 8-bit blink-out!
-      const dx = Math.round(dn.x / PIXEL_SCALE);
-      const dy = Math.round(dn.y / PIXEL_SCALE);
-      if (dn.subtext) {
-        drawPixelBitmapText(ctx, dn.subtext, dx, dy - 10, dn.color, 1);
-      }
-      drawPixelBitmapText(ctx, dn.text, dx, dy, dn.color, dn.isCrit ? 2 : 1);
-    }
-
-    // 11. Retro Pixel Boss / Unlock Banner
+    // 10. Retro Pixel Boss / Unlock Banner
     if (this.engine.bannerTimer > 0) {
       const bx = Math.floor(stagePw * 0.5);
       const by = Math.max(48, Math.floor(ph * 0.265));

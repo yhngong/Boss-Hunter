@@ -22,7 +22,6 @@ import {
   BuyMode,
   CoinDrop,
   CursorTrailPoint,
-  DamageNumber,
   DyingMonsterGhost,
   MonsterInstance,
   Particle,
@@ -72,7 +71,6 @@ export class GameEngine {
   // Visual entities
   public slashArcs: SlashArc[] = [];
   public cleaveFlashes: ScreenCleaveFlash[] = [];
-  public damageNumbers: DamageNumber[] = [];
   public coins: CoinDrop[] = [];
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
@@ -217,7 +215,6 @@ export class GameEngine {
     sound.setMuted(false);
     this.coins = [];
     this.slashArcs = [];
-    this.damageNumbers = [];
     this.particles = [];
     this.dyingGhosts = [];
     this.spawnEncounter(false);
@@ -827,12 +824,12 @@ export class GameEngine {
 
   private applyDamageToMonster(
     amount: number,
-    hitX: number,
-    hitY: number,
+    _hitX: number,
+    _hitY: number,
     isCrit: boolean,
     isWeakSpot: boolean,
     slashAngle: number,
-    showNumber = true,
+    _showNumber = true,
     isFinisher = false
   ): void {
     this.monster.hp = Math.max(0, this.monster.hp - amount);
@@ -849,34 +846,6 @@ export class GameEngine {
       this.shakeIntensity = Math.max(this.shakeIntensity, 6);
     } else {
       this.shakeIntensity = Math.max(this.shakeIntensity, 2.5);
-    }
-
-    if (showNumber && this.damageNumbers.length < 48) {
-      this.damageNumbers.push({
-        x: hitX + (Math.random() - 0.5) * 30,
-        y: hitY - 14,
-        vx: (Math.random() - 0.5) * 56,
-        vy: isWeakSpot ? -155 : isFinisher ? -140 : isCrit ? -125 : -96,
-        text: formatNumber(amount),
-        subtext: isWeakSpot
-          ? 'WEAK SPOT!'
-          : isFinisher
-            ? 'FINISHER!'
-            : isCrit
-              ? 'CRIT!'
-              : undefined,
-        color: isWeakSpot
-          ? '#ff7597'
-          : isFinisher
-            ? '#63f0ff'
-            : isCrit
-              ? '#ffe44d'
-              : '#ffffff',
-        scale: isWeakSpot ? 1.45 : isFinisher ? 1.35 : isCrit ? 1.25 : 1.0,
-        isCrit: isCrit || isWeakSpot || isFinisher,
-        life: 0,
-        maxLife: isWeakSpot ? 0.92 : 0.74,
-      });
     }
 
     // Mid-fight Boss Armor Break loot fountains at 75%, 50%, and 25% HP!
@@ -906,18 +875,6 @@ export class GameEngine {
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
     this.spawnDeathExplosion(mx, my, '#ffe44d', this.monster.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
-    this.damageNumbers.push({
-      x: mx,
-      y: my - this.arena.monsterRadius * 0.55,
-      vx: 0,
-      vy: -95,
-      text: 'ARMOR BREAK!',
-      color: '#ffe44d',
-      scale: 1.4,
-      isCrit: true,
-      life: 0,
-      maxLife: 1.0,
-    });
   }
 
   private onMonsterSlain(killingSlashAngle: number): void {
@@ -976,18 +933,6 @@ export class GameEngine {
       );
       this.state.relics += relicDrop;
       this.state.totalRelicsEarned += relicDrop;
-      this.damageNumbers.push({
-        x: killX,
-        y: killY - this.arena.monsterRadius * 0.6,
-        vx: 0,
-        vy: -70,
-        text: `+${formatNumber(relicDrop)} RELIC${relicDrop > 1 ? 'S' : ''}!`,
-        color: '#c084fc',
-        scale: 1.35,
-        isCrit: true,
-        life: 0,
-        maxLife: 1.35,
-      });
     }
 
     // Advance wave or stage
@@ -1064,20 +1009,6 @@ export class GameEngine {
     this.justCollectedGold = true;
     this.addGold(c.value);
     sound.playCoin();
-    if (this.damageNumbers.length < 44) {
-      this.damageNumbers.push({
-        x: c.x,
-        y: c.y - 8,
-        vx: 0,
-        vy: -55,
-        text: `+${formatNumber(c.value)}G`,
-        color: c.isGem ? '#63f0ff' : '#ffe44d',
-        scale: 0.9,
-        isCrit: false,
-        life: 0,
-        maxLife: 0.45,
-      });
-    }
   }
 
   public addGold(amount: number): void {
@@ -1859,18 +1790,6 @@ export class GameEngine {
       this.slashArcs[i].life += clampedDt;
       if (this.slashArcs[i].life >= this.slashArcs[i].maxLife) {
         this.slashArcs.splice(i, 1);
-      }
-    }
-
-    // 9. Floating damage numbers
-    for (let i = this.damageNumbers.length - 1; i >= 0; i--) {
-      const dn = this.damageNumbers[i];
-      dn.life += clampedDt;
-      dn.x += dn.vx * clampedDt;
-      dn.y += dn.vy * clampedDt;
-      dn.vy += 180 * clampedDt;
-      if (dn.life >= dn.maxLife) {
-        this.damageNumbers.splice(i, 1);
       }
     }
 

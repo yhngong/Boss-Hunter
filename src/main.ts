@@ -13,7 +13,12 @@ import {
 import { GameEngine } from './engine';
 import { formatNumber, formatPercent, formatTime } from './format';
 import { GameRenderer } from './renderer';
-import { getPixelUiIconUrl, getSwordPreviewDataUrl } from './sprites';
+import {
+  getArtifactPixelIconUrl,
+  getPixelUiIconUrl,
+  getSpiritPixelIconUrl,
+  getSwordPreviewDataUrl,
+} from './sprites';
 import { BuyMode, SkillId, TabId } from './types';
 
 const engine = new GameEngine();
@@ -46,6 +51,10 @@ const hpBarTextEl = document.getElementById('hp-bar-text')!;
 const bossTimerWrapEl = document.getElementById('boss-timer-wrap')!;
 const bossTimerFillEl = document.getElementById('boss-timer-fill')!;
 const bossTimerLabelEl = document.getElementById('boss-timer-label')!;
+const feverTagEl = document.getElementById('fever-tag')!;
+const feverWellEl = document.getElementById('fever-well')!;
+const feverFillEl = document.getElementById('fever-fill')!;
+const comboPillEl = document.getElementById('combo-pill')!;
 
 // Skill Dock & Forge Shell
 const skillDockEl = document.getElementById('skill-dock')!;
@@ -122,19 +131,31 @@ homeBtn.addEventListener('click', () => {
 });
 
 // ============================================================================
-// POINTER / PIXEL SWORD INPUT & KEYBOARD SHORTCUTS
+// POINTER / PIXEL SWORD INPUT (CLICK + HOLD-WHIP SWIPE SLASHING!)
 // ============================================================================
+
+let isArenaBladeHeld = false;
 
 window.addEventListener(
   'pointermove',
   (e) => {
-    engine.updateCursor(e.clientX, e.clientY);
+    const overlaysClosed =
+      homeScreenEl.classList.contains('hidden') && modalBackdropEl.classList.contains('hidden');
+    engine.updateCursor(e.clientX, e.clientY, isArenaBladeHeld && overlaysClosed);
   },
   { passive: true }
 );
 
+window.addEventListener('pointerup', () => {
+  isArenaBladeHeld = false;
+});
+
+window.addEventListener('pointercancel', () => {
+  isArenaBladeHeld = false;
+});
+
 window.addEventListener('pointerdown', (e) => {
-  engine.updateCursor(e.clientX, e.clientY);
+  engine.updateCursor(e.clientX, e.clientY, false);
   const target = e.target as HTMLElement | null;
   if (target && target !== arenaCanvas) {
     engine.triggerCursorSwing(false);
@@ -149,7 +170,8 @@ arenaCanvas.addEventListener('pointerdown', (e) => {
     return;
   }
   e.preventDefault();
-  engine.updateCursor(e.clientX, e.clientY);
+  isArenaBladeHeld = true;
+  engine.updateCursor(e.clientX, e.clientY, false);
   engine.performClickSlash(e.clientX, e.clientY);
 });
 
@@ -458,7 +480,7 @@ function buildBladeTab(): void {
     const curMult = getSwordMasteryMultiplier(engine.state.swordLevel);
     titleEl.textContent = skin.name;
     lvlEl.textContent = `LV.${engine.state.swordLevel}`;
-    subEl.textContent = `Slash ${formatNumber(engine.getSlashDamage())} · Mastery ×${formatNumber(curMult)} (×${mastery.mult} @ Lv.${mastery.nextLevel})`;
+    subEl.textContent = `Slash ${formatNumber(engine.getSlashDamage())} / Mastery x${formatNumber(curMult)} (x${mastery.mult} @ Lv.${mastery.nextLevel})`;
 
     const quote = engine.getSwordBulkBuyQuote(buyMode);
     const canAfford = engine.state.gold >= quote.cost;
@@ -557,8 +579,11 @@ function buildSpiritsTab(): void {
     const badge = document.createElement('div');
     badge.className = 'card-badge';
     badge.style.borderColor = sp.accentColor;
-    badge.style.color = sp.accentColor;
-    badge.textContent = sp.runeSymbol;
+    const spIcon = document.createElement('img');
+    spIcon.className = 'pixel-icon-md';
+    spIcon.src = getSpiritPixelIconUrl(sp.id, sp.accentColor, sp.glowColor, i);
+    spIcon.alt = '';
+    badge.appendChild(spIcon);
 
     const info = document.createElement('div');
     info.className = 'card-info';
@@ -615,8 +640,8 @@ function buildSpiritsTab(): void {
       lvlEl.textContent = curLvl > 0 ? `LV.${curLvl}` : 'NEW';
       subEl.textContent =
         curLvl > 0
-          ? `${sp.title} · ${formatNumber(dps, 1)} DPS`
-          : `${sp.title} · Base ${formatNumber(sp.baseDps * engine.getAllDamageMultiplier(), 1)} DPS`;
+          ? `${sp.title} / ${formatNumber(dps, 1)} DPS`
+          : `${sp.title} / Base ${formatNumber(sp.baseDps * engine.getAllDamageMultiplier(), 1)} DPS`;
 
       const unlockedPerks = engine.state.unlockedPerks[sp.id] ?? [];
       sp.perks.forEach((perk, pIdx) => {
@@ -628,7 +653,7 @@ function buildSpiritsTab(): void {
         pBtn.classList.remove('owned', 'buyable');
         if (isOwned) {
           pBtn.classList.add('owned');
-          pBtn.textContent = `✓ L.${perk.unlockLevel}`;
+          pBtn.textContent = `OK L.${perk.unlockLevel}`;
           pBtn.disabled = true;
         } else if (canUnlock) {
           pBtn.classList.add('buyable');
@@ -842,7 +867,11 @@ function buildRelicsTab(): void {
     const badge = document.createElement('div');
     badge.className = 'card-badge';
     badge.style.borderColor = art.color;
-    badge.textContent = art.icon;
+    const artIcon = document.createElement('img');
+    artIcon.className = 'pixel-icon-md';
+    artIcon.src = getArtifactPixelIconUrl(art.id);
+    artIcon.alt = '';
+    badge.appendChild(artIcon);
 
     const info = document.createElement('div');
     info.className = 'card-info';
@@ -875,11 +904,11 @@ function buildRelicsTab(): void {
       const lvl = engine.state.artifacts[art.id] ?? 0;
       const isMax = art.maxLevel > 0 && lvl >= art.maxLevel;
       lvlEl.textContent = isMax ? `LV.${lvl} MAX` : `LV.${lvl}`;
-      subEl.textContent = `${art.formatEffect(lvl)} · +${Math.round(lvl * art.allDamagePerLevel * 100)}% All DMG`;
+      subEl.textContent = `${art.formatEffect(lvl)} / +${Math.round(lvl * art.allDamagePerLevel * 100)}% All DMG`;
 
       if (isMax) {
         btnTop.textContent = 'MAXED';
-        btnCost.textContent = '—';
+        btnCost.textContent = '-';
         setJellyButtonTheme(btn, 'theme-slate', false);
       } else {
         const nextCost = art.costFormula(lvl + 1);
@@ -1057,7 +1086,7 @@ function openStatsModal(): void {
       <div class="stats-item"><span>Monsters Slain</span><strong>${formatNumber(s.monstersSlain)}</strong></div>
       <div class="stats-item"><span>Bosses Slain</span><strong>${formatNumber(s.bossesSlain)}</strong></div>
       <div class="stats-item"><span>Hunt Ascensions</span><strong>${engine.state.prestiges}</strong></div>
-      <div class="stats-item"><span>Crit Multiplier</span><strong>×${engine.getCritMultiplier().toFixed(2)}</strong></div>
+      <div class="stats-item"><span>Crit Multiplier</span><strong>x${engine.getCritMultiplier().toFixed(2)}</strong></div>
     </div>
 
     <div class="modal-footer-row" style="justify-content:flex-end;">
@@ -1091,8 +1120,8 @@ function openPrestigeModal(): void {
         <strong style="color:#c77dff;">+${formatNumber(pending)} Boss Relics</strong>!
       </p>
       <p class="card-sub" style="margin-top:8px;">
-        ✓ All <b>Unlocked Pixel Sword Cursors</b> stay forever.<br/>
-        ✓ All <b>Ancient Artifacts</b> &amp; Relics stay forever.
+        + All <b>Unlocked Pixel Sword Cursors</b> stay forever.<br/>
+        + All <b>Ancient Artifacts</b> &amp; Relics stay forever.
       </p>
     </div>
 
@@ -1196,6 +1225,36 @@ function updateFastHud(): void {
   const hpPct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 0;
   hpBarFillEl.style.width = `${hpPct}%`;
   hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
+
+  // Live Blade Fever Overdrive Gauge & Slash Combo Pill!
+  if (engine.isFeverActive()) {
+    feverTagEl.textContent = 'FEVER 2X!';
+    feverTagEl.classList.add('fever-active');
+    feverWellEl.classList.add('fever-active');
+    const fPct = Math.max(0, Math.min(100, (engine.feverRemaining / engine.feverMaxDuration) * 100));
+    feverFillEl.style.width = `${fPct}%`;
+  } else {
+    feverTagEl.textContent = 'FEVER';
+    feverTagEl.classList.remove('fever-active');
+    feverWellEl.classList.remove('fever-active');
+    feverFillEl.style.width = `${Math.max(0, Math.min(100, engine.feverCharge))}%`;
+  }
+
+  if (engine.comboCount >= 2) {
+    const bonusPct = Math.min(50, engine.comboCount);
+    comboPillEl.textContent = `${engine.comboCount} HIT +${bonusPct}%`;
+    comboPillEl.classList.add('hot-combo');
+  } else {
+    comboPillEl.textContent = `${engine.comboCount} HIT`;
+    comboPillEl.classList.remove('hot-combo');
+  }
+
+  if (engine.justCollectedGold) {
+    engine.justCollectedGold = false;
+    goldValueEl.classList.remove('pop-bump');
+    void goldValueEl.offsetWidth;
+    goldValueEl.classList.add('pop-bump');
+  }
 
   if (engine.consumeUiDirty()) {
     goldValueEl.textContent = formatNumber(engine.state.gold);

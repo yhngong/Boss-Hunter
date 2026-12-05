@@ -52,7 +52,6 @@ export interface ActiveSkillDef {
   cooldown: number; // seconds
   duration: number; // 0 for instant
   color: string;
-  icon: string;
   getDescription: (level: number) => string;
   getEffectValue: (level: number) => number;
 }
@@ -89,7 +88,6 @@ export interface SpiritBladeDef {
   baseDps: number;
   accentColor: string;
   glowColor: string;
-  runeSymbol: string;
   perks: SpiritPerkDef[];
 }
 
@@ -111,7 +109,6 @@ export interface ArtifactDef {
   id: string;
   name: string;
   description: string;
-  icon: string;
   color: string;
   maxLevel: number; // 0 = unlimited
   effectType: ArtifactEffectType;
@@ -156,6 +153,25 @@ export interface WeakSpot {
   pulse: number;
 }
 
+export interface WoundScar {
+  offsetX: number; // relative to monster radius
+  offsetY: number;
+  angle: number;
+  length: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface ScreenCleaveFlash {
+  x: number;
+  y: number;
+  angle: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 export interface MonsterInstance {
   name: string;
   epithet: string;
@@ -173,10 +189,13 @@ export interface MonsterInstance {
   scale: number;
   seed: number;
   hitFlash: number;
+  hurtTimer: number;
   recoilX: number;
   recoilY: number;
   squash: number;
   spawnAnim: number; // 0 -> 1 entrance pop
+  armorStagesBroken: number; // 0..3 for 75%, 50%, 25% Boss Armor Break loot bursts!
+  wounds: WoundScar[];
   weakSpot: WeakSpot | null;
 }
 

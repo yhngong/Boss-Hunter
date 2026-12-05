@@ -27,6 +27,7 @@ import {
   MonsterInstance,
   Particle,
   SaveData,
+  ScreenCleaveFlash,
   SkillId,
   SkillRuntimeState,
   SlashArc,
@@ -70,13 +71,23 @@ export class GameEngine {
 
   // Visual entities
   public slashArcs: SlashArc[] = [];
+  public cleaveFlashes: ScreenCleaveFlash[] = [];
   public damageNumbers: DamageNumber[] = [];
   public coins: CoinDrop[] = [];
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
 
-  // Screen shake
+  // Screen shake & hit-stop impact frames
   public shakeIntensity = 0;
+  public hitStopTimer = 0;
+
+  // Combo & Blade Fever Overdrive state
+  public comboCount = 0;
+  public comboTimer = 0;
+  public feverCharge = 0; // 0..100
+  public feverRemaining = 0;
+  public readonly feverMaxDuration = 6.5;
+  public justCollectedGold = false;
 
   // Sword cursor runtime state
   public cursorX = -200;
@@ -88,6 +99,8 @@ export class GameEngine {
   public swingProgress = 1; // 1 = idle, 0..1 = active slash swing
   public swingDir = 1; // alternates 1 / -1
   public swingIsCrit = false;
+  public swingIsFinisher = false;
+  private swipeCooldown = 0;
 
   // Timers & accumulators
   private dpsSlashAccum = 0;
@@ -490,29 +503,32 @@ export class GameEngine {
       scale: isMajorBoss ? 1.24 : isBoss ? 1.13 : isMimic ? 0.94 : 0.96,
       seed: identity.seed,
       hitFlash: 0,
+      hurtTimer: 0,
       recoilX: 0,
       recoilY: 0,
       squash: 0,
       spawnAnim: 0,
+      armorStagesBroken: 0,
+      wounds: [],
       weakSpot: null,
     };
 
     if (isBoss) {
       this.bossTimerMax = this.getBossDuration();
       this.bossTimer = this.bossTimerMax;
-      this.weakSpotCooldown = 0.8;
+      this.weakSpotCooldown = 0.6;
       if (playEntranceSound) {
         sound.playBossEntrance();
       }
       this.showBanner(
-        isMajorBoss ? `★ WORLD BOSS — STAGE ${this.state.stage}` : `BOSS FIGHT — STAGE ${this.state.stage}`,
+        isMajorBoss ? `WORLD BOSS - STAGE ${this.state.stage}` : `BOSS FIGHT - STAGE ${this.state.stage}`,
         identity.name,
-        isMajorBoss ? '#fb7185' : '#fbbf24',
+        isMajorBoss ? '#ff3366' : '#ffe44d',
         1.8
       );
     } else {
       this.bossTimer = 0;
-      this.weakSpotCooldown = 1.8;
+      this.weakSpotCooldown = 1.4;
     }
 
     this.markUiDirty();
@@ -543,9 +559,11 @@ export class GameEngine {
   // COMBAT: CLICK SLASH, WEAK SPOTS, SPIRIT SLASHES & DEATH
   // =========================================================================
 
-  public updateCursor(x: number, y: number): void {
-    this.cursorVx = x - this.cursorX;
-    this.cursorVy = y - this.cursorY;
+  public updateCursor(x: number, y: number, isBladeHeld = false): void {
+    const prevX = this.cursorX;
+    const prevY = this.cursorY;
+    this.cursorVx = x - prevX;
+    this.cursorVy = y - prevY;
     this.cursorX = x;
     this.cursorY = y;
     this.cursorVisible = true;
@@ -553,46 +571,86 @@ export class GameEngine {
     const last = this.cursorTrail[this.cursorTrail.length - 1];
     if (!last || Math.hypot(x - last.x, y - last.y) > 4) {
       this.cursorTrail.push({ x, y, age: 0 });
-      if (this.cursorTrail.length > 18) {
+      if (this.cursorTrail.length > 22) {
         this.cursorTrail.shift();
       }
     }
 
-    // Hovering your little sword cursor near dropped coins collects them immediately!
-    this.collectCoinsNear(x, y, 54);
+    // Hovering your pixel sword cursor near dropped coins collects/vacuums them!
+    this.collectCoinsNear(x, y, 64);
+
+    // Hold-and-whip swipe slashing across the arena!
+    if (isBladeHeld && this.swipeCooldown <= 0 && x < this.arena.width) {
+      const distMoved = Math.hypot(x - prevX, y - prevY);
+      if (distMoved >= 28) {
+        this.swipeCooldown = 0.085;
+        const swipeAngle = Math.atan2(y - prevY, x - prevX);
+        this.performClickSlash(x, y, swipeAngle);
+      }
+    }
   }
 
-  public triggerCursorSwing(isCrit = false): void {
+  public triggerCursorSwing(isCrit = false, isFinisher = false): void {
     this.swingProgress = 0;
     this.swingDir = -this.swingDir;
     this.swingIsCrit = isCrit;
+    this.swingIsFinisher = isFinisher;
   }
 
-  public performClickSlash(arenaX: number, arenaY: number): void {
+  public getComboMultiplier(): number {
+    return 1 + Math.min(0.5, this.comboCount * 0.01);
+  }
+
+  public isFeverActive(): boolean {
+    return this.feverRemaining > 0;
+  }
+
+  public performClickSlash(arenaX: number, arenaY: number, customAngle?: number): void {
     this.state.stats.totalSlashes += 1;
 
-    // Check if the sword tip hit an active Weak Spot reticle!
+    // 1. Build Slash Combo & Blade Fever Overdrive Gauge!
+    this.comboCount += 1;
+    this.comboTimer = 2.2;
+    const isFinisher = this.comboCount % 5 === 0;
+
+    // 2. Check if the sword tip hit an active Weak Spot reticle!
     let hitWeakSpot = false;
     const ws = this.monster.weakSpot;
     if (ws) {
       const wsX = this.arena.monsterX + ws.offsetX * this.arena.monsterRadius;
       const wsY = this.arena.monsterY + ws.offsetY * this.arena.monsterRadius;
       const dist = Math.hypot(arenaX - wsX, arenaY - wsY);
-      if (dist <= ws.radius + 28) {
+      if (dist <= ws.radius + 32) {
         hitWeakSpot = true;
         this.monster.weakSpot = null;
         this.state.stats.weakSpotsHit += 1;
         const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
-        this.weakSpotCooldown = radarActive ? 0.35 : 2.1 + Math.random() * 1.4;
+        this.weakSpotCooldown = radarActive ? 0.3 : 1.7 + Math.random() * 1.1;
       }
     }
 
-    const isCrit = hitWeakSpot || Math.random() < this.getCritChance();
+    const isCrit = hitWeakSpot || isFinisher || Math.random() < this.getCritChance();
     if (isCrit) {
       this.state.stats.totalCrits += 1;
     }
 
-    let dmg = this.getSlashDamage();
+    // Charge Blade Fever when not already in Fever!
+    if (this.feverRemaining <= 0) {
+      const gain = hitWeakSpot ? 24 : isFinisher ? 10 : isCrit ? 8 : 5;
+      this.feverCharge = Math.min(100, this.feverCharge + gain);
+      if (this.feverCharge >= 100) {
+        this.feverCharge = 0;
+        this.feverRemaining = this.feverMaxDuration;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+        sound.playFeverTrigger();
+        this.showBanner('BLADE FEVER!!', '2X DAMAGE + TWIN OVERDRIVE SLASHES', '#72ff1d', 1.9);
+      }
+    }
+
+    const feverMult = this.feverRemaining > 0 ? 2.0 : 1.0;
+    const finisherMult = isFinisher ? 1.85 : 1.0;
+
+    let dmg = this.getSlashDamage() * this.getComboMultiplier() * feverMult * finisherMult;
     if (isCrit) {
       dmg *= this.getCritMultiplier();
     }
@@ -601,49 +659,64 @@ export class GameEngine {
     }
     dmg = Math.max(1, Math.round(dmg));
 
-    this.triggerCursorSwing(isCrit);
-    sound.playSlash(isCrit, hitWeakSpot);
+    this.triggerCursorSwing(isCrit, isFinisher);
+    sound.playSlash(isCrit, hitWeakSpot, isFinisher);
 
     const skin = this.getEquippedSwordSkin();
     const berserkActive = this.state.skills.berserker_blade.activeRemaining > 0;
+    const feverActive = this.feverRemaining > 0;
 
-    // Angle slash cleanly across the click point / toward monster center
     const baseAngle =
-      this.swingDir > 0
-        ? -Math.PI * 0.24 + (Math.random() - 0.5) * 0.22
-        : -Math.PI * 0.76 + (Math.random() - 0.5) * 0.22;
+      customAngle !== undefined
+        ? customAngle
+        : this.swingDir > 0
+          ? -Math.PI * 0.23 + (Math.random() - 0.5) * 0.2
+          : -Math.PI * 0.77 + (Math.random() - 0.5) * 0.2;
 
     const arcLength =
-      (isCrit ? 175 : 132) * (berserkActive ? 1.28 : 1) * (hitWeakSpot ? 1.18 : 1);
+      (isCrit ? 205 : 156) *
+      (berserkActive || feverActive ? 1.25 : 1) *
+      (hitWeakSpot || isFinisher ? 1.2 : 1);
+
+    const primarySlashColor = feverActive
+      ? '#72ff1d'
+      : berserkActive
+        ? '#ffe44d'
+        : skin.slashColor;
+    const primaryGlow = feverActive
+      ? '#17c8ff'
+      : berserkActive
+        ? '#ff3366'
+        : skin.slashGlow;
 
     this.slashArcs.push({
       x: arenaX,
       y: arenaY,
       angle: baseAngle,
       length: arcLength,
-      thickness: isCrit ? 12 : 8,
-      color: berserkActive ? '#fde047' : skin.slashColor,
-      glow: berserkActive ? '#ef4444' : skin.slashGlow,
+      thickness: isCrit ? 16 : 11,
+      color: primarySlashColor,
+      glow: primaryGlow,
       isCrit,
       isWeakSpot: hitWeakSpot,
       isSpirit: false,
       isHeavenly: false,
       life: 0,
-      maxLife: isCrit ? 0.24 : 0.17,
+      maxLife: isCrit ? 0.25 : 0.18,
     });
 
-    if (hitWeakSpot) {
-      // Cross-slash second arc on Weak Spot shatter!
+    // Twin X-Cleave on Weak Spot, 5th-Hit Finisher, or Blade Fever!
+    if (hitWeakSpot || isFinisher || feverActive) {
       this.slashArcs.push({
         x: arenaX,
         y: arenaY,
-        angle: baseAngle + Math.PI * 0.5,
-        length: arcLength * 0.92,
-        thickness: 11,
-        color: '#ffffff',
-        glow: '#ec4899',
+        angle: baseAngle + (hitWeakSpot || isFinisher ? Math.PI * 0.5 : 0.42),
+        length: arcLength * 0.94,
+        thickness: 13,
+        color: hitWeakSpot ? '#ff7597' : '#ffe44d',
+        glow: '#ffffff',
         isCrit: true,
-        isWeakSpot: true,
+        isWeakSpot: hitWeakSpot,
         isSpirit: false,
         isHeavenly: false,
         life: 0,
@@ -651,52 +724,81 @@ export class GameEngine {
       });
     }
 
-    // Spawn slash sparks around the impact point (clamped slightly toward monster body so clicking anywhere on arena connects visibly)
-    const dx = arenaX - this.arena.monsterX;
-    const dy = arenaY - this.arena.monsterY;
-    const d = Math.hypot(dx, dy);
-    const maxR = this.arena.monsterRadius * 0.85;
-    const hitX = d > maxR ? this.arena.monsterX + (dx / d) * maxR : arenaX;
-    const hitY = d > maxR ? this.arena.monsterY + (dy / d) * maxR : arenaY;
-
-    // If clicking far from the monster, also fire an energy blade wave on the monster!
-    if (d > this.arena.monsterRadius * 1.15) {
-      this.slashArcs.push({
-        x: hitX,
-        y: hitY,
+    if (hitWeakSpot) {
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.038);
+      this.cleaveFlashes.push({
+        x: arenaX,
+        y: arenaY,
         angle: baseAngle,
-        length: arcLength * 0.85,
-        thickness: isCrit ? 10 : 7,
-        color: skin.slashColor,
-        glow: skin.slashGlow,
-        isCrit,
-        isWeakSpot: hitWeakSpot,
-        isSpirit: false,
-        isHeavenly: false,
+        color: '#ff3366',
         life: 0,
         maxLife: 0.18,
       });
     }
 
+    // Clamp impact coordinates onto monster body so every arena click bites into the Boss!
+    const dx = arenaX - this.arena.monsterX;
+    const dy = arenaY - this.arena.monsterY;
+    const d = Math.hypot(dx, dy);
+    const maxR = this.arena.monsterRadius * 0.82;
+    const hitX = d > maxR ? this.arena.monsterX + (dx / d) * maxR : arenaX;
+    const hitY = d > maxR ? this.arena.monsterY + (dy / d) * maxR : arenaY;
+
+    if (d > this.arena.monsterRadius * 1.1) {
+      this.slashArcs.push({
+        x: hitX,
+        y: hitY,
+        angle: baseAngle,
+        length: arcLength * 0.88,
+        thickness: isCrit ? 13 : 9,
+        color: primarySlashColor,
+        glow: primaryGlow,
+        isCrit,
+        isWeakSpot: hitWeakSpot,
+        isSpirit: false,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.19,
+      });
+    }
+
+    // Leave a sizzling glowing cut wound scar right on the Boss!
+    this.monster.wounds.push({
+      offsetX: (hitX - this.arena.monsterX) / Math.max(1, this.arena.monsterRadius),
+      offsetY: (hitY - this.arena.monsterY) / Math.max(1, this.arena.monsterRadius),
+      angle: baseAngle,
+      length: isCrit ? 58 : 42,
+      color: hitWeakSpot ? '#ff3366' : feverActive ? '#72ff1d' : skin.slashColor,
+      life: 0,
+      maxLife: 0.55,
+    });
+    if (this.monster.wounds.length > 8) {
+      this.monster.wounds.shift();
+    }
+
     this.spawnHitParticles(
       hitX,
       hitY,
-      hitWeakSpot ? '#f472b6' : isCrit ? '#fde047' : skin.slashColor,
-      hitWeakSpot ? 18 : isCrit ? 12 : 7
+      hitWeakSpot ? '#ff7597' : feverActive ? '#72ff1d' : isCrit ? '#ffe44d' : skin.slashColor,
+      hitWeakSpot ? 22 : isFinisher ? 16 : isCrit ? 13 : 8
     );
 
-    // Golden Plunder (Hand of Midas style!) bonus coin drop on click
+    // Bonus coin showers from Golden Plunder, Weak Spots, or Blade Fever!
     const plunder = this.state.skills.golden_plunder;
     if (plunder && plunder.level > 0 && plunder.activeRemaining > 0) {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'golden_plunder')!;
       const bonusGold = Math.max(1, Math.ceil(this.monster.goldReward * def.getEffectValue(plunder.level)));
-      this.spawnCoins(hitX, hitY, bonusGold, 1);
+      this.spawnCoins(hitX, hitY, bonusGold, 2);
     } else if (hitWeakSpot) {
-      const wsGold = Math.max(1, Math.ceil(this.monster.goldReward * 0.25));
-      this.spawnCoins(hitX, hitY, wsGold, 2);
+      const wsGold = Math.max(1, Math.ceil(this.monster.goldReward * 0.3));
+      this.spawnCoins(hitX, hitY, wsGold, 3);
+    } else if (feverActive && this.comboCount % 3 === 0) {
+      const feverGold = Math.max(1, Math.ceil(this.monster.goldReward * 0.15));
+      this.spawnCoins(hitX, hitY, feverGold, 2);
     }
 
-    this.applyDamageToMonster(dmg, hitX, hitY, isCrit, hitWeakSpot, baseAngle);
+    this.applyDamageToMonster(dmg, hitX, hitY, isCrit, hitWeakSpot, baseAngle, true, isFinisher);
+    this.markUiDirty();
   }
 
   private applyDamageToMonster(
@@ -706,40 +808,96 @@ export class GameEngine {
     isCrit: boolean,
     isWeakSpot: boolean,
     slashAngle: number,
-    showNumber = true
+    showNumber = true,
+    isFinisher = false
   ): void {
     this.monster.hp = Math.max(0, this.monster.hp - amount);
     this.monster.hitFlash = 1;
-    const push = isWeakSpot ? 14 : isCrit ? 9 : 5;
-    this.monster.recoilX = Math.cos(slashAngle) * push * 0.45 + (Math.random() - 0.5) * push;
-    this.monster.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.35 - 2;
-    this.monster.squash = isCrit ? 0.12 : 0.06;
+    this.monster.hurtTimer = 0.22;
+    const push = isWeakSpot ? 18 : isFinisher ? 14 : isCrit ? 11 : 6;
+    this.monster.recoilX = Math.cos(slashAngle) * push * 0.5 + (Math.random() - 0.5) * push;
+    this.monster.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.4 - 3;
+    this.monster.squash = isWeakSpot ? 0.18 : isCrit ? 0.14 : 0.08;
 
     if (isWeakSpot) {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 9);
-    } else if (isCrit) {
-      this.shakeIntensity = Math.max(this.shakeIntensity, 5);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 11);
+    } else if (isFinisher || isCrit) {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 6);
+    } else {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 2.5);
     }
 
-    if (showNumber && this.damageNumbers.length < 42) {
+    if (showNumber && this.damageNumbers.length < 48) {
       this.damageNumbers.push({
-        x: hitX + (Math.random() - 0.5) * 26,
-        y: hitY - 12,
-        vx: (Math.random() - 0.5) * 46,
-        vy: isWeakSpot ? -135 : isCrit ? -115 : -88,
+        x: hitX + (Math.random() - 0.5) * 30,
+        y: hitY - 14,
+        vx: (Math.random() - 0.5) * 56,
+        vy: isWeakSpot ? -155 : isFinisher ? -140 : isCrit ? -125 : -96,
         text: formatNumber(amount),
-        subtext: isWeakSpot ? 'WEAK SPOT!' : isCrit ? 'CRIT!' : undefined,
-        color: isWeakSpot ? '#f472b6' : isCrit ? '#fde047' : '#f8fafc',
-        scale: isWeakSpot ? 1.42 : isCrit ? 1.24 : 0.96,
-        isCrit: isCrit || isWeakSpot,
+        subtext: isWeakSpot
+          ? 'WEAK SPOT!'
+          : isFinisher
+            ? 'FINISHER!'
+            : isCrit
+              ? 'CRIT!'
+              : undefined,
+        color: isWeakSpot
+          ? '#ff7597'
+          : isFinisher
+            ? '#63f0ff'
+            : isCrit
+              ? '#ffe44d'
+              : '#ffffff',
+        scale: isWeakSpot ? 1.45 : isFinisher ? 1.35 : isCrit ? 1.25 : 1.0,
+        isCrit: isCrit || isWeakSpot || isFinisher,
         life: 0,
-        maxLife: isWeakSpot ? 0.9 : 0.72,
+        maxLife: isWeakSpot ? 0.92 : 0.74,
       });
+    }
+
+    // Mid-fight Boss Armor Break loot fountains at 75%, 50%, and 25% HP!
+    if (this.monster.isBoss && this.monster.hp > 0) {
+      const hpRatio = this.monster.hp / Math.max(1, this.monster.maxHp);
+      const thresholds = [0.75, 0.5, 0.25];
+      while (
+        this.monster.armorStagesBroken < thresholds.length &&
+        hpRatio <= thresholds[this.monster.armorStagesBroken]
+      ) {
+        this.monster.armorStagesBroken += 1;
+        this.triggerBossArmorBreak();
+      }
     }
 
     if (this.monster.hp <= 0) {
       this.onMonsterSlain(slashAngle);
     }
+  }
+
+  private triggerBossArmorBreak(): void {
+    const burstGold = Math.max(2, Math.ceil(this.monster.goldReward * 0.35));
+    sound.playArmorBreak();
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+    this.spawnDeathExplosion(
+      this.arena.monsterX,
+      this.arena.monsterY,
+      '#ffe44d',
+      this.monster.eyeColor,
+      18
+    );
+    this.spawnCoins(this.arena.monsterX, this.arena.monsterY, burstGold, 7);
+    this.damageNumbers.push({
+      x: this.arena.monsterX,
+      y: this.arena.monsterY - this.arena.monsterRadius * 0.55,
+      vx: 0,
+      vy: -95,
+      text: 'ARMOR BREAK!',
+      color: '#ffe44d',
+      scale: 1.4,
+      isCrit: true,
+      life: 0,
+      maxLife: 1.0,
+    });
   }
 
   private onMonsterSlain(killingSlashAngle: number): void {
@@ -750,11 +908,22 @@ export class GameEngine {
     }
 
     sound.playMonsterKill(slain.isBoss);
-    this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 14 : 5);
+    this.hitStopTimer = Math.max(this.hitStopTimer, slain.isBoss ? 0.06 : 0.03);
+    this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 18 : 8);
+
+    // Full-arena execution cleave flash line!
+    this.cleaveFlashes.push({
+      x: this.arena.monsterX,
+      y: this.arena.monsterY,
+      angle: killingSlashAngle,
+      color: slain.isBoss ? '#ffe44d' : '#63f0ff',
+      life: 0,
+      maxLife: slain.isBoss ? 0.32 : 0.2,
+    });
 
     // Add split/dissolve ghost animation!
     this.dyingGhosts.push({
-      monster: { ...slain, weakSpot: null },
+      monster: { ...slain, weakSpot: null, wounds: [] },
       x: this.arena.monsterX,
       y: this.arena.monsterY,
       radius: this.arena.monsterRadius,
@@ -768,11 +937,11 @@ export class GameEngine {
       this.arena.monsterY,
       slain.primaryColor,
       slain.eyeColor,
-      slain.isBoss ? 34 : 16
+      slain.isBoss ? 42 : 22
     );
 
-    // Drop scattering gold coins!
-    const coinCount = slain.isBoss ? 12 : slain.isMimic ? 14 : 5;
+    // Generous shower of bouncing gold coins & cyan gems!
+    const coinCount = slain.isBoss ? 18 : slain.isMimic ? 20 : 8;
     this.spawnCoins(this.arena.monsterX, this.arena.monsterY, slain.goldReward, coinCount);
 
     // World Bosses (every 5 stages) also drop instant Boss Relics!
@@ -870,8 +1039,23 @@ export class GameEngine {
   private collectCoin(c: CoinDrop): void {
     if (c.collected) return;
     c.collected = true;
+    this.justCollectedGold = true;
     this.addGold(c.value);
     sound.playCoin();
+    if (this.damageNumbers.length < 44) {
+      this.damageNumbers.push({
+        x: c.x,
+        y: c.y - 8,
+        vx: 0,
+        vy: -55,
+        text: `+${formatNumber(c.value)}G`,
+        color: c.isGem ? '#63f0ff' : '#ffe44d',
+        scale: 0.9,
+        isCrit: false,
+        life: 0,
+        maxLife: 0.45,
+      });
+    }
   }
 
   public addGold(amount: number): void {
@@ -1315,18 +1499,53 @@ export class GameEngine {
   }
 
   public update(dt: number): void {
-    const clampedDt = Math.min(0.1, Math.max(0, dt));
+    const rawDt = Math.min(0.1, Math.max(0, dt));
 
-    // 1. Cursor swing & trail decay
+    // Cursor swing, swipe cooldown & trail always stay responsive even during hit-stop!
+    this.swipeCooldown = Math.max(0, this.swipeCooldown - rawDt);
     if (this.swingProgress < 1) {
-      this.swingProgress = Math.min(1, this.swingProgress + clampedDt / 0.115);
+      const swingDuration = this.swingIsFinisher ? 0.16 : 0.115;
+      this.swingProgress = Math.min(1, this.swingProgress + rawDt / swingDuration);
     }
     for (let i = this.cursorTrail.length - 1; i >= 0; i--) {
-      this.cursorTrail[i].age += clampedDt;
-      if (this.cursorTrail[i].age > 0.14) {
+      this.cursorTrail[i].age += rawDt;
+      if (this.cursorTrail[i].age > 0.15) {
         this.cursorTrail.splice(i, 1);
       }
     }
+
+    // Combo & Blade Fever timers
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - rawDt);
+      if (this.comboTimer === 0 && this.comboCount > 0) {
+        this.comboCount = 0;
+        this.markUiDirty();
+      }
+    }
+    if (this.feverRemaining > 0) {
+      this.feverRemaining = Math.max(0, this.feverRemaining - rawDt);
+      if (this.feverRemaining === 0) {
+        this.markUiDirty();
+      }
+    } else if (this.feverCharge > 0 && this.comboCount === 0) {
+      this.feverCharge = Math.max(0, this.feverCharge - rawDt * 8);
+    }
+
+    // Cleave flashes update even during hit-stop!
+    for (let i = this.cleaveFlashes.length - 1; i >= 0; i--) {
+      this.cleaveFlashes[i].life += rawDt;
+      if (this.cleaveFlashes[i].life >= this.cleaveFlashes[i].maxLife) {
+        this.cleaveFlashes.splice(i, 1);
+      }
+    }
+
+    // Crisp micro hit-stop freeze frame on heavy crits / boss kills!
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      return;
+    }
+
+    const clampedDt = rawDt;
 
     // 2. Active skill timers & cooldowns
     let skillChanged = false;
@@ -1448,12 +1667,20 @@ export class GameEngine {
       }
     }
 
-    // 6. Monster spring recoil, hit flash & Weak Spot lifecycle
+    // 6. Monster spring recoil, hit flash, wounds & Weak Spot lifecycle
     this.monster.spawnAnim = Math.min(1, this.monster.spawnAnim + clampedDt * 5.5);
     this.monster.hitFlash = Math.max(0, this.monster.hitFlash - clampedDt * 7.5);
+    this.monster.hurtTimer = Math.max(0, this.monster.hurtTimer - clampedDt);
     this.monster.recoilX *= Math.pow(0.001, clampedDt);
     this.monster.recoilY *= Math.pow(0.001, clampedDt);
     this.monster.squash *= Math.pow(0.002, clampedDt);
+
+    for (let i = this.monster.wounds.length - 1; i >= 0; i--) {
+      this.monster.wounds[i].life += clampedDt;
+      if (this.monster.wounds[i].life >= this.monster.wounds[i].maxLife) {
+        this.monster.wounds.splice(i, 1);
+      }
+    }
 
     if (this.monster.weakSpot) {
       this.monster.weakSpot.life += clampedDt;
@@ -1499,8 +1726,6 @@ export class GameEngine {
     }
 
     // 10. Coin physics & magnet collection
-    const pouchTargetX = 95;
-    const pouchTargetY = 28;
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i];
       c.age += clampedDt;
@@ -1530,15 +1755,33 @@ export class GameEngine {
           c.vx = -Math.abs(c.vx) * 0.6;
         }
 
-        // Auto-collect after 1.15s on ground!
-        if (c.age >= 1.15) {
+        // Magnetic pull toward your pixel sword cursor when sweeping nearby!
+        if (this.cursorVisible && c.age > 0.12) {
+          const mdx = this.cursorX - c.x;
+          const mdy = this.cursorY - c.y;
+          const mdist = Math.hypot(mdx, mdy);
+          if (mdist < 145 && mdist > 1) {
+            const pull = (1 - mdist / 145) * 1450;
+            c.vx += (mdx / mdist) * pull * clampedDt;
+            c.vy += (mdy / mdist) * pull * clampedDt;
+            if (mdist < 48) {
+              this.collectCoin(c);
+              continue;
+            }
+          }
+        }
+
+        // Auto-collect after 1.1s on ground!
+        if (c.age >= 1.1) {
           this.collectCoin(c);
         }
       } else {
-        c.collectAnim += clampedDt * 3.6;
-        c.x += (pouchTargetX - c.x) * Math.min(1, clampedDt * 12);
-        c.y += (pouchTargetY - c.y) * Math.min(1, clampedDt * 12);
-        if (c.collectAnim >= 1 || Math.hypot(c.x - pouchTargetX, c.y - pouchTargetY) < 18) {
+        const targetX = this.cursorVisible && this.cursorX < this.arena.width ? this.cursorX : this.arena.width + 60;
+        const targetY = this.cursorVisible && this.cursorX < this.arena.width ? this.cursorY : 120;
+        c.collectAnim += clampedDt * 4.5;
+        c.x += (targetX - c.x) * Math.min(1, clampedDt * 16);
+        c.y += (targetY - c.y) * Math.min(1, clampedDt * 16);
+        if (c.collectAnim >= 1 || Math.hypot(c.x - targetX, c.y - targetY) < 22) {
           this.coins.splice(i, 1);
         }
       }

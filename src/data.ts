@@ -238,10 +238,9 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 35,
     duration: 0,
     color: '#38bdf8',
-    icon: '⚡',
     getEffectValue: (lvl) => 45 + (lvl - 1) * 28,
     getDescription: (lvl) =>
-      `Calls down a colossal sky-blade dealing ${45 + (Math.max(1, lvl) - 1) * 28}× Slash Damage instantly.`,
+      `Calls down a colossal sky-blade dealing ${45 + (Math.max(1, lvl) - 1) * 28}x Slash Damage instantly.`,
   },
   {
     id: 'phantom_flurry',
@@ -253,7 +252,6 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 55,
     duration: 18,
     color: '#a855f7',
-    icon: '🌀',
     getEffectValue: (lvl) => 8 + (lvl - 1) * 3,
     getDescription: (lvl) =>
       `Unleashes ${8 + (Math.max(1, lvl) - 1) * 3} autonomous phantom sword slashes per second for 18s.`,
@@ -268,7 +266,6 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 65,
     duration: 20,
     color: '#10b981',
-    icon: '🎯',
     getEffectValue: (lvl) => Math.min(0.85, 0.4 + (lvl - 1) * 0.06),
     getDescription: (lvl) =>
       `Grants +${Math.round(Math.min(0.85, 0.4 + (Math.max(1, lvl) - 1) * 0.06) * 100)}% Critical Slash Chance for 20s.`,
@@ -283,7 +280,6 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 75,
     duration: 20,
     color: '#f59e0b',
-    icon: '🪙',
     getEffectValue: (lvl) => 0.12 + (lvl - 1) * 0.05,
     getDescription: (lvl) =>
       `Every click slash shakes loose +${Math.round((0.12 + (Math.max(1, lvl) - 1) * 0.05) * 100)}% of monster gold value for 20s.`,
@@ -298,7 +294,6 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 85,
     duration: 20,
     color: '#ef4444',
-    icon: '🔥',
     getEffectValue: (lvl) => 1.8 + (lvl - 1) * 0.75,
     getDescription: (lvl) =>
       `Boosts Slash Damage by +${Math.round((1.8 + (Math.max(1, lvl) - 1) * 0.75) * 100)}% with oversized fire arcs for 20s.`,
@@ -313,10 +308,9 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 90,
     duration: 16,
     color: '#ec4899',
-    icon: '👁️',
     getEffectValue: (lvl) => 2.2 + (lvl - 1) * 0.55,
     getDescription: (lvl) =>
-      `Constantly exposes Boss Weak Spots and amplifies Weak Spot damage by ×${(2.2 + (Math.max(1, lvl) - 1) * 0.55).toFixed(1)} for 16s.`,
+      `Constantly exposes Boss Weak Spots and amplifies Weak Spot damage by x${(2.2 + (Math.max(1, lvl) - 1) * 0.55).toFixed(1)} for 16s.`,
   },
 ];
 
@@ -391,7 +385,6 @@ const RAW_SPIRITS: Array<{
   title: string;
   accentColor: string;
   glowColor: string;
-  runeSymbol: string;
 }> = [
   {
     id: 'whisper_needle',
@@ -399,7 +392,6 @@ const RAW_SPIRITS: Array<{
     title: 'Spectral Iron Stiletto',
     accentColor: '#94a3b8',
     glowColor: '#38bdf8',
-    runeSymbol: '✦',
   },
   {
     id: 'cinder_brand',
@@ -407,7 +399,6 @@ const RAW_SPIRITS: Array<{
     title: 'Floating Ember Wakizashi',
     accentColor: '#fb923c',
     glowColor: '#ef4444',
-    runeSymbol: '🜂',
   },
   {
     id: 'gale_kukri',
@@ -415,7 +406,6 @@ const RAW_SPIRITS: Array<{
     title: 'Wind-Bound Crescent',
     accentColor: '#34d399',
     glowColor: '#10b981',
-    runeSymbol: '🜁',
   },
   {
     id: 'frost_shard',
@@ -423,7 +413,6 @@ const RAW_SPIRITS: Array<{
     title: 'Crystalline Ice Blade',
     accentColor: '#67e8f9',
     glowColor: '#06b6d4',
-    runeSymbol: '❄',
   },
   {
     id: 'storm_rapier',
@@ -431,7 +420,6 @@ const RAW_SPIRITS: Array<{
     title: 'Arc-Charged Foil',
     accentColor: '#fde047',
     glowColor: '#eab308',
-    runeSymbol: '⚡',
   },
   {
     id: 'venom_kris',
@@ -439,7 +427,6 @@ const RAW_SPIRITS: Array<{
     title: 'Serpentine Spirit Dagger',
     accentColor: '#a3e635',
     glowColor: '#65a30d',
-    runeSymbol: '☣',
   },
   {
     id: 'blood_nodachi',
@@ -447,7 +434,6 @@ const RAW_SPIRITS: Array<{
     title: 'Cursed Crimson Arc',
     accentColor: '#fb7185',
     glowColor: '#e11d48',
-    runeSymbol: '🩸',
   },
   {
     id: 'solar_chakram',
@@ -455,15 +441,13 @@ const RAW_SPIRITS: Array<{
     title: 'Radiant Sunfire Saber',
     accentColor: '#fbbf24',
     glowColor: '#f97316',
-    runeSymbol: '☀',
   },
   {
     id: 'phantom_zweihander',
-    name: 'Wraith Zweihänder',
+    name: 'Wraith Zweihander',
     title: 'Ethereal Relic Greatsword',
     accentColor: '#c084fc',
     glowColor: '#9333ea',
-    runeSymbol: '☽',
   },
   {
     id: 'abyss_harpe',
@@ -471,7 +455,6 @@ const RAW_SPIRITS: Array<{
     title: 'Deep-Trench Sickle Sword',
     accentColor: '#38bdf8',
     glowColor: '#2563eb',
-    runeSymbol: '🌊',
   },
   {
     id: 'magma_executioner',
@@ -479,7 +462,6 @@ const RAW_SPIRITS: Array<{
     title: 'Molten Core Broadblade',
     accentColor: '#f97316',
     glowColor: '#dc2626',
-    runeSymbol: '🌋',
   },
   {
     id: 'chrono_katana',
@@ -487,7 +469,6 @@ const RAW_SPIRITS: Array<{
     title: 'Time-Splitting Spirit Edge',
     accentColor: '#2dd4bf',
     glowColor: '#0d9488',
-    runeSymbol: '⏳',
   },
   {
     id: 'dragon_fang',
@@ -495,7 +476,6 @@ const RAW_SPIRITS: Array<{
     title: 'Draconic Spirit Claymore',
     accentColor: '#f87171',
     glowColor: '#b91c1c',
-    runeSymbol: '🐉',
   },
   {
     id: 'starlight_lance',
@@ -503,7 +483,6 @@ const RAW_SPIRITS: Array<{
     title: 'Comet-Forged Phantasm',
     accentColor: '#818cf8',
     glowColor: '#4f46e5',
-    runeSymbol: '☄',
   },
   {
     id: 'eclipse_reaver',
@@ -511,7 +490,6 @@ const RAW_SPIRITS: Array<{
     title: 'Umbral Horizon Cutter',
     accentColor: '#e879f9',
     glowColor: '#a21caf',
-    runeSymbol: '🌑',
   },
   {
     id: 'singularity_edge',
@@ -519,14 +497,13 @@ const RAW_SPIRITS: Array<{
     title: 'Genesis Spirit Sword',
     accentColor: '#f0abfc',
     glowColor: '#6366f1',
-    runeSymbol: '✧',
   },
 ];
 
 export const SPIRIT_BLADES: SpiritBladeDef[] = RAW_SPIRITS.map((raw, idx) => {
   // Exponential Tap Titans scaling across 16 tiers
-  const baseCost = Math.round(50 * Math.pow(6.8, idx));
-  const baseDps = Math.max(4, Math.round(4 * Math.pow(5.35, idx)));
+  const baseCost = Math.round(35 * Math.pow(6.6, idx));
+  const baseDps = Math.max(5, Math.round(5 * Math.pow(5.35, idx)));
   return {
     ...raw,
     baseCost,
@@ -540,7 +517,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'whetstone_of_ruin',
     name: 'Whetstone of Ruin',
     description: 'Permanently sharpens your mouse blade for massive Slash Damage.',
-    icon: '🪨',
     color: '#38bdf8',
     maxLevel: 0,
     effectType: 'slashDamage',
@@ -553,7 +529,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'crown_of_greed',
     name: 'Gilded Plunder Crown',
     description: 'Increases Gold dropped by all monsters, mimics, and bosses.',
-    icon: '👑',
     color: '#f59e0b',
     maxLevel: 0,
     effectType: 'goldBonus',
@@ -566,7 +541,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'dragons_eye',
     name: "Crimson Dragon's Eye",
     description: 'Raises Critical Slash Chance and Critical Multiplier.',
-    icon: '🐉',
     color: '#ef4444',
     maxLevel: 25,
     effectType: 'critChance',
@@ -579,7 +553,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'executioners_fang',
     name: "Executioner's Fang",
     description: 'Amplifies Critical Slash Damage dealt to monsters.',
-    icon: '🦷',
     color: '#fb7185',
     maxLevel: 0,
     effectType: 'critDamage',
@@ -592,7 +565,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'serrated_cloak',
     name: 'Godslayer Sigil',
     description: 'Weakens Bosses directly, reducing all Boss Max HP.',
-    icon: '💀',
     color: '#a855f7',
     maxLevel: 25,
     effectType: 'bossHpReduction',
@@ -605,7 +577,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'hourglass_of_dread',
     name: 'Hourglass of the Hunt',
     description: 'Extends the Boss Fight countdown timer.',
-    icon: '⌛',
     color: '#2dd4bf',
     maxLevel: 30,
     effectType: 'bossTimer',
@@ -618,7 +589,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'hunters_horn',
     name: 'Worldly Hunter Horn',
     description: 'Reduces lesser monsters required per stage before the Boss appears.',
-    icon: '📯',
     color: '#fbbf24',
     maxLevel: 3,
     effectType: 'stageMonsterReduction',
@@ -631,7 +601,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'soul_prism',
     name: 'Astral Soul Prism',
     description: 'Multiplies Boss Relics earned when you Ascend (Prestige).',
-    icon: '💎',
     color: '#818cf8',
     maxLevel: 0,
     effectType: 'relicBonus',
@@ -643,8 +612,7 @@ export const ARTIFACTS: ArtifactDef[] = [
   {
     id: 'mimic_lure',
     name: 'Golden Mimic Lure',
-    description: 'Attracts rare Treasure Mimics stuffed with 10× Gold.',
-    icon: '🧰',
+    description: 'Attracts rare Treasure Mimics stuffed with 10x Gold.',
     color: '#eab308',
     maxLevel: 20,
     effectType: 'mimicChance',
@@ -657,7 +625,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'bloodthirst_lens',
     name: 'Seeker Ruby Lens',
     description: 'Increases Weak Spot precision multiplier when slashing reticles.',
-    icon: '🔮',
     color: '#ec4899',
     maxLevel: 0,
     effectType: 'weakSpotBonus',
@@ -670,7 +637,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'chronos_hilt',
     name: 'Chronos Pommel',
     description: 'Reduces cooldowns of all 6 Active Blade Skills.',
-    icon: '⚙️',
     color: '#06b6d4',
     maxLevel: 25,
     effectType: 'cooldownReduction',
@@ -683,7 +649,6 @@ export const ARTIFACTS: ArtifactDef[] = [
     id: 'phantom_scabbard',
     name: 'Sovereign Talisman',
     description: 'Amplifies All Damage across both Click Slashes and Spirit Blades.',
-    icon: '🛡️',
     color: '#10b981',
     maxLevel: 0,
     effectType: 'allDamage',
@@ -911,7 +876,7 @@ export function pickMonsterIdentity(
   if (isMimic) {
     return {
       name: 'Gilded Treasure Mimic',
-      epithet: '10× Bonus Gold Bounty!',
+      epithet: '10x Bonus Gold Bounty!',
       archetype: 'mimic',
       primaryColor: '#d97706',
       secondaryColor: '#78350f',
@@ -935,7 +900,7 @@ export function pickMonsterIdentity(
     const fixedName = rawBossName.startsWith('olith') ? 'Megalith, Ancient Monolith' : rawBossName;
     const epithet =
       stage % 5 === 0
-        ? `★ WORLD BOSS · ${pool.epithets[stage % pool.epithets.length]}`
+        ? `WORLD BOSS - ${pool.epithets[stage % pool.epithets.length]}`
         : pool.epithets[stage % pool.epithets.length];
     return {
       name: fixedName,
@@ -989,7 +954,7 @@ export function getSwordUpgradeCost(level: number): number {
 }
 
 export function getBaseSwordSlashDamage(level: number): number {
-  const base = level * Math.pow(1.05, Math.max(0, level - 1));
+  const base = (2 + level * 1.5) * Math.pow(1.052, Math.max(0, level - 1));
   return base * getSwordMasteryMultiplier(level);
 }
 
@@ -1005,19 +970,19 @@ export function getSpiritPerkCost(spirit: SpiritBladeDef, perk: SpiritPerkDef): 
 }
 
 export function getMonsterBaseHp(stage: number): number {
-  // Balanced Tap Titans exponential monster HP curve
-  if (stage <= 1) return 22;
-  const earlyCurve = 22 * Math.pow(1.39, Math.min(stage - 1, 25));
+  // Snappy, ultra-satisfying Tap Titans monster HP curve
+  if (stage <= 1) return 18;
+  const earlyCurve = 18 * Math.pow(1.38, Math.min(stage - 1, 25));
   if (stage <= 26) return Math.round(earlyCurve);
   return Math.round(earlyCurve * Math.pow(1.29, stage - 26));
 }
 
 export function getBossHpMultiplier(stage: number): number {
-  if (stage % 10 === 0) return 7.5;
-  if (stage % 5 === 0) return 5.5;
-  return 3.4;
+  if (stage % 10 === 0) return 7.0;
+  if (stage % 5 === 0) return 5.2;
+  return 3.2;
 }
 
 export function getMonsterBaseGold(hp: number, stage: number): number {
-  return Math.max(1, Math.ceil((hp * 0.095 + stage * 0.6) * Math.pow(1.015, Math.min(stage, 80))));
+  return Math.max(2, Math.ceil((hp * 0.15 + stage * 1.1) * Math.pow(1.015, Math.min(stage, 80))));
 }

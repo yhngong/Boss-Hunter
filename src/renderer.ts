@@ -277,11 +277,33 @@ export class GameRenderer {
       this.drawPixelShadow(ctx, drawPx, groundPy + 2, Math.round(spriteSize * 0.36), 4);
 
       const pack = getMonsterPixelSprites(m);
-      const sprite = m.hitFlash > 0.35 ? pack.flash[frame] : pack.frames[frame];
+      const sprite =
+        m.hitFlash > 0.45
+          ? pack.flash[frame]
+          : m.hurtTimer > 0
+            ? pack.hurt
+            : pack.frames[frame];
 
       const w = Math.round(spriteSize * (1 + m.squash));
       const h = Math.round(spriteSize * (1 - m.squash * 0.8));
       ctx.drawImage(sprite, Math.round(drawPx - w / 2), Math.round(drawPy - h / 2), w, h);
+
+      // Sizzling glowing sword cut scars across the monster's hide!
+      for (const wd of m.wounds) {
+        const wt = wd.life / wd.maxLife;
+        if (wt >= 1) continue;
+        const wx = Math.round(drawPx + wd.offsetX * mr);
+        const wy = Math.round(drawPy + wd.offsetY * mr);
+        const half = Math.max(3, Math.round(((wd.length / PIXEL_SCALE) * (1 - wt * 0.4)) / 2));
+        const ca = Math.cos(wd.angle);
+        const sa = Math.sin(wd.angle);
+        for (let s = -half; s <= half; s++) {
+          const sx = Math.round(wx + s * ca);
+          const sy = Math.round(wy + s * sa);
+          ctx.fillStyle = Math.abs(s) < half * 0.45 && wt < 0.4 ? '#FFFFFF' : wd.color;
+          ctx.fillRect(sx, sy, 1, 1);
+        }
+      }
 
       // 6. Pixel Weak-Spot Crosshair Reticle!
       if (m.weakSpot) {
@@ -324,7 +346,27 @@ export class GameRenderer {
       }
     }
 
-    // 9. Pixel-Snapped Crescent Slash Arcs!
+    // 9. Pixel-Snapped Crescent Slash Arcs & Full-Screen Execution Cleave Flashes!
+    for (const cf of this.engine.cleaveFlashes) {
+      const ct = cf.life / cf.maxLife;
+      if (ct >= 1) continue;
+      const fx = Math.round(cf.x / PIXEL_SCALE);
+      const fy = Math.round(cf.y / PIXEL_SCALE);
+      const ca = Math.cos(cf.angle);
+      const sa = Math.sin(cf.angle);
+      const thick = Math.max(1, Math.round(4 * (1 - ct)));
+      for (let d = -180; d <= 180; d += 1) {
+        const lx = Math.round(fx + d * ca);
+        const ly = Math.round(fy + d * sa);
+        ctx.fillStyle = cf.color;
+        ctx.fillRect(lx - Math.floor(thick / 2), ly - Math.floor(thick / 2), thick + 1, thick + 1);
+        if (ct < 0.55) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(lx, ly, Math.max(1, thick - 1), Math.max(1, thick - 1));
+        }
+      }
+    }
+
     for (const arc of this.engine.slashArcs) {
       this.drawPixelSlashArc(ctx, arc);
     }
@@ -590,13 +632,19 @@ export class GameRenderer {
     const cos = Math.cos(arc.angle);
     const sin = Math.sin(arc.angle);
 
-    const steps = Math.max(12, halfLen * 2);
-    for (let pass = 0; pass < 3; pass++) {
+    const steps = Math.max(16, halfLen * 2);
+    for (let pass = 0; pass < 4; pass++) {
       ctx.fillStyle =
-        pass === 0 ? OUTLINE : pass === 1 ? arc.color : '#FFFFFF';
+        pass === 0
+          ? OUTLINE
+          : pass === 1
+            ? arc.glow
+            : pass === 2
+              ? arc.color
+              : '#FFFFFF';
       for (let i = 0; i <= steps; i++) {
         const u = (i / steps) * 2 - 1; // -1 .. +1
-        if (pass === 2 && Math.abs(u) > 0.78) continue;
+        if (pass === 3 && Math.abs(u) > 0.78) continue;
 
         const taper = 1 - u * u;
         const lx = u * halfLen;
@@ -606,10 +654,12 @@ export class GameRenderer {
         const wy = Math.round(cy + lx * sin + ly * cos);
         const sz =
           pass === 0
-            ? Math.max(2, Math.ceil(maxThick * taper) + 2)
+            ? Math.max(2, Math.ceil(maxThick * taper) + 3)
             : pass === 1
-              ? Math.max(1, Math.ceil(maxThick * taper))
-              : Math.max(1, Math.floor(maxThick * taper * 0.55));
+              ? Math.max(2, Math.ceil(maxThick * taper) + 1)
+              : pass === 2
+                ? Math.max(1, Math.ceil(maxThick * taper))
+                : Math.max(1, Math.floor(maxThick * taper * 0.55));
         const off = Math.floor(sz / 2);
         ctx.fillRect(wx - off, wy - off, sz, sz);
       }
@@ -662,43 +712,64 @@ export class GameRenderer {
     const tipPy = Math.round(this.engine.cursorY / PIXEL_SCALE);
 
     // 1. Pixel-Block Ribbon Trail following the sword tip!
+    const fever = this.engine.isFeverActive();
     const trail = this.engine.cursorTrail;
     for (let i = 0; i < trail.length; i++) {
       const pt = trail[i];
-      if (pt.age > 0.12) continue;
+      if (pt.age > 0.14) continue;
       const tx = Math.round(pt.x / PIXEL_SCALE);
       const ty = Math.round(pt.y / PIXEL_SCALE);
-      const sz = pt.age < 0.05 ? 2 : 1;
-      ctx.fillStyle = pt.age < 0.04 ? '#FFFFFF' : skin.slashColor;
+      const sz = pt.age < 0.055 ? (fever ? 3 : 2) : 1;
+      ctx.fillStyle = pt.age < 0.04 ? '#FFFFFF' : fever ? '#72FF1D' : skin.slashColor;
       ctx.fillRect(tx, ty, sz, sz);
     }
 
-    // 2. Render 24x24 Pixel Sword Sprite!
-    // At rest, draw straight onto integer pixel coordinates (zero rotation artifacts!).
-    // During an active click-slash swing, rotate on the low-res pixel canvas so every
-    // rotated pixel STILL snaps to exact 3x3 screen blocks!
+    // 2. Render 24x24 Pixel Sword Sprite + Afterimage Ghosts!
     const sp = this.engine.swingProgress;
     ctx.save();
     ctx.translate(tipPx, tipPy);
 
     if (sp < 1) {
-      const arcSpan = this.engine.swingIsCrit ? 1.55 : 1.25;
-      const slashCurve =
-        sp < 0.62
-          ? -0.6 + (sp / 0.62) * 1.45
-          : 0.85 * (1 - (sp - 0.62) / 0.38);
-      const swingAngleOffset = slashCurve * arcSpan * this.engine.swingDir;
+      let swingAngleOffset = 0;
+      if (this.engine.swingIsFinisher) {
+        // Full 360-degree whirlwind sword spin on every 5th-hit Finisher!
+        swingAngleOffset = sp * Math.PI * 2 * this.engine.swingDir;
+      } else {
+        const arcSpan = this.engine.swingIsCrit ? 1.65 : 1.35;
+        const slashCurve =
+          sp < 0.58
+            ? -0.65 + (sp / 0.58) * 1.55
+            : 0.9 * (1 - (sp - 0.58) / 0.42);
+        swingAngleOffset = slashCurve * arcSpan * this.engine.swingDir;
+      }
 
-      // Pixel crescent smear around cursor during swing!
-      ctx.fillStyle = this.engine.swingIsCrit ? '#FFE44D' : skin.slashColor;
-      for (let a = -5; a <= 5; a++) {
-        const ang = -Math.PI * 0.75 + swingAngleOffset * 0.5 + a * 0.13;
-        const sx = Math.round(11 + Math.cos(ang) * 13);
-        const sy = Math.round(11 + Math.sin(ang) * 13);
+      // Wide pixel crescent smear around cursor during swing!
+      ctx.fillStyle = fever
+        ? '#72FF1D'
+        : this.engine.swingIsFinisher
+          ? '#63F0FF'
+          : this.engine.swingIsCrit
+            ? '#FFE44D'
+            : skin.slashColor;
+      for (let a = -6; a <= 6; a++) {
+        const ang = -Math.PI * 0.75 + swingAngleOffset * 0.55 + a * 0.14;
+        const sx = Math.round(12 + Math.cos(ang) * 15);
+        const sy = Math.round(12 + Math.sin(ang) * 15);
         ctx.fillRect(sx, sy, 2, 2);
       }
 
-      // Pivot around hilt at (16, 16) in 24x24 sprite space!
+      // 2 Ghost Afterimage Swords fanning behind the blade!
+      for (const lag of [0.55, 0.28]) {
+        ctx.save();
+        ctx.globalAlpha = lag === 0.55 ? 0.28 : 0.48;
+        ctx.translate(15, 15);
+        ctx.rotate(swingAngleOffset * (1 - lag));
+        ctx.translate(-15, -15);
+        ctx.drawImage(sprite, -1, -1);
+        ctx.restore();
+      }
+
+      // Main blade pivoted around hilt at (15, 15)
       ctx.translate(15, 15);
       ctx.rotate(swingAngleOffset);
       ctx.translate(-15, -15);
@@ -706,6 +777,16 @@ export class GameRenderer {
 
     // Offset (-1, -1) puts the exact pixel sword tip (1, 1) right on (tipPx, tipPy)!
     ctx.drawImage(sprite, -1, -1);
+
+    // Animated 1-pixel specular glint sweeping up the sword blade!
+    const glintPhase = (this.clock * 1.6) % 2.4;
+    if (sp >= 1 && glintPhase < 0.55) {
+      const gStep = Math.floor((1 - glintPhase / 0.55) * 11);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(gStep - 1, gStep, 3, 1);
+      ctx.fillRect(gStep, gStep - 1, 1, 3);
+    }
+
     ctx.restore();
   }
 }

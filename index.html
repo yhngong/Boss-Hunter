@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Boss Hunter! — Pixel Mouse-Sword Clicker</title>
+    <title>Boss Hunter! - Pixel Mouse-Sword Clicker</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -151,13 +151,22 @@
             </div>
             <span class="timer-pixel-label" id="boss-timer-label">30.0s</span>
           </div>
+
+          <!-- Blade Fever Overdrive Gauge + Live Slash Combo Badge -->
+          <div class="fever-row" id="fever-row">
+            <span class="fever-tag" id="fever-tag">FEVER</span>
+            <div class="fever-well" id="fever-well">
+              <div class="fever-jelly-fill" id="fever-fill"></div>
+            </div>
+            <span class="combo-pill" id="combo-pill">0 HIT</span>
+          </div>
         </header>
 
         <!-- Bottom-Center Floating Glossy 6-Skill Keycap Tray -->
         <div class="arena-bottom-tray">
           <div class="slash-callout">
-            <span class="shield-pill">AIM &amp; CLICK</span>
-            <span>Slash anywhere &bull; Hit pulsing <strong>Weak Spots</strong> for mega Crits!</span>
+            <span class="shield-pill">CLICK OR SWIPE</span>
+            <span>Click or hold-whip to slash / Every 5th hit = <strong>Whirlwind Finisher!</strong></span>
           </div>
           <div class="skill-tray-shell" id="skill-dock"></div>
         </div>
@@ -172,9 +181,9 @@
               <h1 class="forge-heading">Boss <span>Hunter!</span></h1>
             </div>
             <div class="mult-group" id="buy-mode-bar" role="group" aria-label="Buy Multiplier">
-              <button class="mult-chip jelly-pill-xs theme-gold active" data-mult="1" type="button">×1</button>
-              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="10" type="button">×10</button>
-              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="100" type="button">×100</button>
+              <button class="mult-chip jelly-pill-xs theme-gold active" data-mult="1" type="button">x1</button>
+              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="10" type="button">x10</button>
+              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="100" type="button">x100</button>
               <button class="mult-chip jelly-pill-xs theme-slate" data-mult="max" type="button">MAX</button>
             </div>
           </div>
@@ -257,7 +266,7 @@
           <div class="pill-tag">16-BIT MOUSE-SWORD BOSS CLICKER</div>
           <h1 class="logo-title">Boss <span>Hunter!</span></h1>
           <p class="subtitle">
-            No little hero — <strong>your mouse IS the pixel sword</strong>. Click to cleave Titans!
+            No little hero - <strong>your mouse IS the pixel sword</strong>. Click or whip to cleave Titans!
           </p>
         </div>
 

@@ -5,6 +5,8 @@ class SoundSynth {
   private volume = 0.8;
   private comboStep = 0;
   private lastSlashTime = 0;
+  private coinStreak = 0;
+  private lastCoinTime = 0;
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
@@ -43,27 +45,41 @@ class SoundSynth {
     return this.ctx;
   }
 
-  public playSlash(isCrit: boolean, isWeakSpot: boolean): void {
+  public playSlash(isCrit: boolean, isWeakSpot: boolean, isFinisher = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    if (now - this.lastSlashTime < 0.03) return; // Cap audio overlap at ~33/sec
-    if (now - this.lastSlashTime < 0.35) {
-      this.comboStep = (this.comboStep + 1) % 8;
+    if (now - this.lastSlashTime < 0.026) return;
+    if (now - this.lastSlashTime < 0.45) {
+      this.comboStep = (this.comboStep + 1) % 10;
     } else {
       this.comboStep = 0;
     }
     this.lastSlashTime = now;
 
-    const pitchScale = 1 + this.comboStep * 0.035 + (Math.random() - 0.5) * 0.04;
+    const pitchScale = 1 + this.comboStep * 0.032 + (Math.random() - 0.5) * 0.03;
 
-    // 1. Filtered noise blade whoosh
-    const bufferSize = Math.floor(ctx.sampleRate * (isCrit ? 0.13 : 0.085));
+    // 1. Sub-bass chest punch so every sword hit feels HEAVY and satisfying!
+    const punch = ctx.createOscillator();
+    punch.type = 'sine';
+    punch.frequency.setValueAtTime(isFinisher || isWeakSpot ? 165 : isCrit ? 140 : 115, now);
+    punch.frequency.exponentialRampToValueAtTime(38, now + 0.085);
+    const punchGain = ctx.createGain();
+    punchGain.gain.setValueAtTime(isFinisher || isWeakSpot ? 0.24 : isCrit ? 0.18 : 0.13, now);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    punch.connect(punchGain);
+    punchGain.connect(this.out()!);
+    punch.start(now);
+    punch.stop(now + 0.095);
+
+    // 2. Filtered noise razor air-slice
+    const dur = isFinisher || isCrit ? 0.135 : 0.085;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
     const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      const env = Math.pow(1 - i / bufferSize, 1.8);
+      const env = Math.pow(1 - i / bufferSize, 1.7);
       data[i] = (Math.random() * 2 - 1) * env;
     }
     const noise = ctx.createBufferSource();
@@ -71,28 +87,28 @@ class SoundSynth {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime((isCrit ? 2200 : 1700) * pitchScale, now);
-    filter.frequency.exponentialRampToValueAtTime(520 * pitchScale, now + (isCrit ? 0.12 : 0.08));
-    filter.Q.value = isCrit ? 2.4 : 1.6;
+    filter.frequency.setValueAtTime((isCrit ? 2400 : 1850) * pitchScale, now);
+    filter.frequency.exponentialRampToValueAtTime(540 * pitchScale, now + dur);
+    filter.Q.value = isCrit ? 2.6 : 1.7;
 
     const whooshGain = ctx.createGain();
-    whooshGain.gain.setValueAtTime(isCrit ? 0.22 : 0.14, now);
-    whooshGain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.12 : 0.08));
+    whooshGain.gain.setValueAtTime(isCrit ? 0.23 : 0.15, now);
+    whooshGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
     noise.connect(filter);
     filter.connect(whooshGain);
     whooshGain.connect(this.out()!);
     noise.start(now);
 
-    // 2. Crisp steel ring + meaty impact thud
+    // 3. Crisp 16-bit steel ring
     const osc = ctx.createOscillator();
-    osc.type = isCrit ? 'sawtooth' : 'triangle';
-    const startFreq = (isWeakSpot ? 980 : isCrit ? 740 : 460) * pitchScale;
+    osc.type = isFinisher ? 'square' : isCrit ? 'sawtooth' : 'triangle';
+    const startFreq = (isWeakSpot ? 1080 : isFinisher ? 860 : isCrit ? 740 : 490) * pitchScale;
     osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(115, now + (isCrit ? 0.13 : 0.075));
+    osc.frequency.exponentialRampToValueAtTime(125, now + (isCrit ? 0.13 : 0.075));
 
     const hitGain = ctx.createGain();
-    hitGain.gain.setValueAtTime(isCrit ? 0.15 : 0.09, now);
+    hitGain.gain.setValueAtTime(isFinisher ? 0.14 : isCrit ? 0.15 : 0.1, now);
     hitGain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.13 : 0.075));
 
     osc.connect(hitGain);
@@ -100,22 +116,63 @@ class SoundSynth {
     osc.start(now);
     osc.stop(now + (isCrit ? 0.14 : 0.08));
 
-    // 3. Precision Weak Spot crystalline shatter chime
-    if (isWeakSpot) {
-      const chime = ctx.createOscillator();
-      chime.type = 'sine';
-      chime.frequency.setValueAtTime(1320, now);
-      chime.frequency.exponentialRampToValueAtTime(1980, now + 0.14);
-
-      const chimeGain = ctx.createGain();
-      chimeGain.gain.setValueAtTime(0.14, now);
-      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
-      chime.connect(chimeGain);
-      chimeGain.connect(this.out()!);
-      chime.start(now);
-      chime.stop(now + 0.17);
+    // 4. Precision Weak Spot / Finisher harmonic sparkle!
+    if (isWeakSpot || isFinisher) {
+      const notes = isWeakSpot ? [1318.5, 1975.5] : [880, 1318.5];
+      notes.forEach((f, idx) => {
+        const chime = ctx.createOscillator();
+        chime.type = 'triangle';
+        const t = now + idx * 0.035;
+        chime.frequency.setValueAtTime(f, t);
+        const chimeGain = ctx.createGain();
+        chimeGain.gain.setValueAtTime(0.13, t);
+        chimeGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        chime.connect(chimeGain);
+        chimeGain.connect(this.out()!);
+        chime.start(t);
+        chime.stop(t + 0.16);
+      });
     }
+  }
+
+  public playArmorBreak(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const chord = [392, 587.33, 783.99, 1174.66];
+    chord.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      const t = now + i * 0.035;
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.09, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      osc.connect(gain);
+      gain.connect(this.out()!);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
+  public playFeverTrigger(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const t = now + i * 0.045;
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.15, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.out()!);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
   }
 
   public playHeavenlyCleave(): void {
@@ -142,15 +199,28 @@ class SoundSynth {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this.lastCoinTime < 0.022) return;
+
+    // Ascending pentatonic musical scale as you sweep coins in a streak!
+    if (now - this.lastCoinTime < 0.45) {
+      this.coinStreak = Math.min(11, this.coinStreak + 1);
+    } else {
+      this.coinStreak = 0;
+    }
+    this.lastCoinTime = now;
+
+    const pentatonic = [
+      783.99, 880.0, 987.77, 1174.66, 1318.51, 1567.98, 1760.0, 1975.53, 2349.32, 2637.02, 3135.96, 3520.0,
+    ];
+    const base = pentatonic[this.coinStreak];
 
     const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    const base = 1150 + Math.random() * 220;
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(base, now);
-    osc.frequency.setValueAtTime(base * 1.34, now + 0.045);
+    osc.frequency.setValueAtTime(base * 1.25, now + 0.038);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.setValueAtTime(0.085, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
 
     osc.connect(gain);

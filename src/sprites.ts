@@ -742,6 +742,418 @@ export function getPixelUiIconUrl(id: PixelUiIconId): string {
 }
 
 // ============================================================================
+// 2B. 16 SPIRIT BLADE PIXEL SPRITES & 12 ANCIENT ARTIFACT PIXEL SPRITES
+//     (ZERO EMOJI SPRITES ANYWHERE!)
+// ============================================================================
+
+const SPIRIT_TEMPLATES: readonly (readonly string[])[] = [
+  // 0: Floating Stiletto + Aura Orbs
+  [
+    '.......OO.......',
+    '......OHHO......',
+    '..OO..OHPO..OO..',
+    '.OGGO.OHPO.OGGO.',
+    '..OO..OHPO..OO..',
+    '......OHPO......',
+    '......OHPO......',
+    '....OOOHPOOO....',
+    '...OGGGGGGGGO...',
+    '.....OOHHOO.....',
+    '......OPPO......',
+    '......OPPO......',
+    '.......OO.......',
+    '................',
+    '................',
+    '................',
+  ],
+  // 1: Curved Spirit Wakizashi
+  [
+    '.........OOO....',
+    '........OHHHO...',
+    '.......OHHPO....',
+    '......OHHPO.....',
+    '.....OHHGO......',
+    '....OHHPO.......',
+    '...OHHPO........',
+    '...OHHPO........',
+    '..OOGGGGOO......',
+    '..OGHHHHGO......',
+    '...OOPPOO.......',
+    '..OPPO..........',
+    '..OOO...........',
+    '................',
+    '................',
+    '................',
+  ],
+  // 2: Crescent Chakram / Kukri
+  [
+    '....OOOOOOOO....',
+    '..OOPPPPPPPHOO..',
+    '.OPPHHHHHHHHPHO.',
+    'OPPHO......OHPPO',
+    'OPPO..OOOO..OPPO',
+    'OPPO.OGGGGO.OPPO',
+    'OPPO.OGHHGO.OPPO',
+    'OPPO..OOOO..OPPO',
+    'OPPHO......OHPPO',
+    '.OPPHGGGGGGHPPO.',
+    '..OOPPPPPPPPOO..',
+    '....OOOOOOOO....',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  // 3: Twin Phantom Blades
+  [
+    '.OO..........OO.',
+    'OHHO........OHHO',
+    '.OHPO......OPHO.',
+    '..OHPO....OPHO..',
+    '...OHPO..OPHO...',
+    '....OHPOOPHO....',
+    '.....OHHHHO.....',
+    '....OOGGGGOO....',
+    '...OGGO..OGGO...',
+    '..OPPO....OPPO..',
+    '..OOO......OOO..',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
+  // 4: Serrated Rune Greatsword
+  [
+    '......OOOO......',
+    '.....OHHHPO.....',
+    '....OHHGHPPO....',
+    '.....OHHPPO.....',
+    '....OHHGHPPO....',
+    '.....OHHPPO.....',
+    '....OHHGHPPO....',
+    '..OOOHHHHPOOO...',
+    '.OGGGGGGGGGGGGO.',
+    '..OOOOPPPPOOOO..',
+    '......OPPO......',
+    '......OGGO......',
+    '.......OO.......',
+    '................',
+    '................',
+    '................',
+  ],
+  // 5: Scythe / Sickle Spirit Edge
+  [
+    '....OOOOOOOOO...',
+    '..OOPPPPPPPPPHO.',
+    '.OPPHHHHHHHHPPO.',
+    'OPPHO....OOOPPO.',
+    'OPPO.......OHPO.',
+    'OO.........OHPO.',
+    '..........OHPO..',
+    '.........OHPO...',
+    '........OHPO....',
+    '.......OHGO.....',
+    '......OHPO......',
+    '.....OGGO.......',
+    '.....OOO........',
+    '................',
+    '................',
+    '................',
+  ],
+];
+
+const spiritIconCache = new Map<string, string>();
+
+export function getSpiritPixelIconUrl(
+  spiritId: string,
+  accentColor: string,
+  glowColor: string,
+  index: number
+): string {
+  const cached = spiritIconCache.get(spiritId);
+  if (cached) return cached;
+  const tpl = SPIRIT_TEMPLATES[index % SPIRIT_TEMPLATES.length];
+  const pal: Record<string, string> = {
+    O: OUTLINE,
+    H: '#FFFFFF',
+    P: accentColor,
+    G: glowColor,
+  };
+  const c = compileGridSprite(tpl, pal, 3);
+  const url = c.toDataURL();
+  spiritIconCache.set(spiritId, url);
+  return url;
+}
+
+const ARTIFACT_ICON_GRIDS: Record<string, { pal: Record<string, string>; rows: string[] }> = {
+  whetstone_of_ruin: {
+    pal: { O: OUTLINE, W: '#FFFFFF', L: '#BAE6FD', B: '#38BDF8', D: '#0284C7' },
+    rows: [
+      '.......OOOO.....',
+      '.....OOLWWLOO...',
+      '....OLWWBBBBDO..',
+      '...OLWBBBBBBDO..',
+      '..OLWBBBBBBDO...',
+      '.OLWBBBBBBDO....',
+      '.OBBBBBBBDO.....',
+      '.OBBBBBDOO......',
+      '..ODDDDO........',
+      '...OOOO.........',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  crown_of_greed: {
+    pal: { O: OUTLINE, W: '#FFFFFF', Y: '#FFE44D', G: '#FFB30F', R: '#FF3366' },
+    rows: [
+      '................',
+      '.OO....OO....OO.',
+      'OYYO..OYYO..OYYO',
+      'OYYYO.OYYO.OYYYO',
+      'OYYYYOOYYOOYYYYO',
+      'OYYYYYYYYYYYYYYO',
+      'OYYWRRYYYYRRWYYO',
+      'OYYRRRYYYYRRRYYO',
+      'OGGGGGGGGGGGGGGO',
+      '.OOOOOOOOOOOOOO.',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  dragons_eye: {
+    pal: { O: OUTLINE, W: '#FFFFFF', Y: '#FFE44D', R: '#EF4444', D: '#991B1B' },
+    rows: [
+      '....OOOOOOOO....',
+      '..OORRRRRRRROO..',
+      '.ORRWYYYYYYWRRO.',
+      'ORRYYYYOOYYYYRRO',
+      'ORYYYYOooOYYYYRO'.replace('oo', 'OO'),
+      'ORYYYYOooOYYYYRO'.replace('oo', 'OO'),
+      'ORRYYYYOOYYYYRRO',
+      '.ODDWYYYYYYWDDO.',
+      '..OODDDDDDDDOO..',
+      '....OOOOOOOO....',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  executioners_fang: {
+    pal: { O: OUTLINE, W: '#FFFFFF', L: '#FFE4E6', P: '#FB7185', R: '#E11D48' },
+    rows: [
+      '....OOOOOOO.....',
+      '...OWWWWWWW0....'.replace('0', 'O'),
+      '..OWWWLLLLWWO...',
+      '..OWWLLLLLLWO...',
+      '...OWWLLLLWWO...',
+      '...OWWWLLWWWO...',
+      '....OWWWWWWO....',
+      '.....OWWWPO.....',
+      '......OWPPO.....',
+      '.......OPRO.....',
+      '........ORO.....',
+      '........OO......',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  serrated_cloak: {
+    pal: { O: OUTLINE, W: '#F8FAFC', S: '#CBD5E1', P: '#C084FC', D: '#7E22CE' },
+    rows: [
+      '....OOOOOOOO....',
+      '..OOWWWWWWWWOO..',
+      '.OWWWWWWWWWWWWO.',
+      'OWWOOOWWWOOOWWWO',
+      'OWOPPOWWWOPPOWWO',
+      'OWWOOOWOWOOOWWWO',
+      '.OWWWWWWWWWWWWO.',
+      '..OOOWWWWWWWOOO.',
+      '...ODOWOWOWODO..',
+      '...OOOOOOOOOOO..',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  hourglass_of_dread: {
+    pal: { O: OUTLINE, W: '#FFFFFF', G: '#FFB30F', C: '#67E8F9', T: '#14B8A6' },
+    rows: [
+      '..OOOOOOOOOOOO..',
+      '.OGGGGGGGGGGGGO.',
+      '..OOWCCCCCCWOO..',
+      '...OWCCCCCTWO...',
+      '....OWCCCTWO....',
+      '.....OOTTOO.....',
+      '.....OOWWOO.....',
+      '....OWWTTWWO....',
+      '...OWTTTTTTWO...',
+      '..OOWTTTTTTWOO..',
+      '.OGGGGGGGGGGGGO.',
+      '..OOOOOOOOOOOO..',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  hunters_horn: {
+    pal: { O: OUTLINE, W: '#FEF08A', Y: '#FBBF24', D: '#B45309', R: '#EF4444' },
+    rows: [
+      '..........OOOO..',
+      '.........OYYYYO.',
+      '........OYWYYYO.',
+      '..OO....OYYYYDO.',
+      '.OYYO..OYYYYDO..',
+      'OYWYYOOYYYYDO...',
+      'OYYYYYRRYYDO....',
+      '.OYYYYRRYDO.....',
+      '..OOYYYYDO......',
+      '....OOOOO.......',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  soul_prism: {
+    pal: { O: OUTLINE, W: '#FFFFFF', L: '#C7D2FE', B: '#818CF8', D: '#4F46E5' },
+    rows: [
+      '.......OO.......',
+      '......OWWO......',
+      '.....OWLLBO.....',
+      '....OWLLBBBO....',
+      '...OWLLBBBBDO...',
+      '..OWLLBBBBBBDO..',
+      '..OBBBBBBBBBDO..',
+      '...OBBBBBBBDO...',
+      '....OBBBBBDO....',
+      '.....OBBBDO.....',
+      '......ODDO......',
+      '.......OO.......',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  mimic_lure: {
+    pal: { O: OUTLINE, W: '#FFFFFF', Y: '#FFE44D', G: '#D97706', K: '#78350F', R: '#FF3366' },
+    rows: [
+      '..OOOOOOOOOOOO..',
+      '.OYYYYYYYYYYYYO.',
+      '.OGGGGGGGGGGGGO.',
+      '.OOOWOWOWOWOWOO.',
+      '.OKKRRRRRRRRKKO.',
+      '.OGGGGGGGGGGGGO.',
+      '.OGKKKKYYKKKKGO.',
+      '.OGKKKKKKKKKKGO.',
+      '..OOOOOOOOOOOO..',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  bloodthirst_lens: {
+    pal: { O: OUTLINE, W: '#FFFFFF', P: '#F472B6', R: '#EC4899', Y: '#FFE44D' },
+    rows: [
+      '....OOOOOOOO....',
+      '..OOYYYYYYYYOO..',
+      '.OYYOOPPPPOOYYO.',
+      'OYYOPPWWRRPPOPYO',
+      'OYOPPWWRRRRPPOPO',
+      'OYOPPRRRRRRPPOPO',
+      'OYYOPPRRRRPPOPYO',
+      '.OYYOOPPPPOOYYO.',
+      '..OOYYYYYYYYOO..',
+      '....OOOOOOOO....',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  chronos_hilt: {
+    pal: { O: OUTLINE, W: '#FFFFFF', C: '#67E8F9', B: '#0891B2', Y: '#FBBF24' },
+    rows: [
+      '.....OO..OO.....',
+      '....OCCOOCCO....',
+      '..OOCCCCCCCCOO..',
+      '.OCCWCCCCCCBCCO.',
+      'OCCWCCOOOOCCBCCO',
+      'OCCCCOYYYYOCCBCO',
+      'OCCCCOYYYYOCCBCO',
+      'OCCCCCOOOOCCBBCO',
+      '.OCCCCBBBBBBCCO.',
+      '..OOCCCCCCCCOO..',
+      '....OCCOOCCO....',
+      '.....OO..OO.....',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  phantom_scabbard: {
+    pal: { O: OUTLINE, W: '#FFFFFF', L: '#6EE7B7', G: '#10B981', D: '#047857', Y: '#FACC15' },
+    rows: [
+      '..OOOOOOOOOOOO..',
+      '.OYYYYYYYYYYYYO.',
+      '.OYWLLLLLLLLGYO.',
+      '.OYWLGGWWGGDGYO.',
+      '.OYWLGGWWGGDGYO.',
+      '..OYLGGWWGGDYO..',
+      '..OYLGGGGGGDYO..',
+      '...OYGGGGGDYO...',
+      '....OYGGGDYO....',
+      '.....OYGDYO.....',
+      '......OYYO......',
+      '.......OO.......',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+};
+
+const artifactIconCache = new Map<string, string>();
+
+export function getArtifactPixelIconUrl(artifactId: string): string {
+  const cached = artifactIconCache.get(artifactId);
+  if (cached) return cached;
+  const def = ARTIFACT_ICON_GRIDS[artifactId] ?? ARTIFACT_ICON_GRIDS.whetstone_of_ruin;
+  const c = compileGridSprite(def.rows, def.pal, 3);
+  const url = c.toDataURL();
+  artifactIconCache.set(artifactId, url);
+  return url;
+}
+
+// ============================================================================
 // 3. 9 ANIMATED 48x48 PIXEL-ART BOSS & MONSTER SPRITE GENERATOR
 //    Draws onto a 48x48 integer pixel buffer with 1px pixel-art outlines
 //    and ordered dithering, cached per monster identity & frame (0 / 1)!
@@ -896,15 +1308,30 @@ class PixelGridBuffer {
   }
 }
 
-function drawPixelEyes(buf: PixelGridBuffer, cx: number, y: number, span: number, eyeCol: string): void {
+function drawPixelEyes(
+  buf: PixelGridBuffer,
+  cx: number,
+  y: number,
+  span: number,
+  eyeCol: string,
+  hurt = false
+): void {
   for (const side of [-1, 1]) {
     const ex = cx + side * span;
-    buf.set(ex - side * 2, y, eyeCol);
-    buf.set(ex - side, y, '#FFFFFF');
-    buf.set(ex, y, eyeCol);
-    buf.set(ex + side, y - 1, eyeCol);
-    buf.set(ex, y + 1, eyeCol);
-    buf.set(ex - side, y - 1, OUTLINE);
+    if (hurt) {
+      // Wide wincing '> <' pixel pain eyes when slashed!
+      buf.set(ex - side * 2, y - 1, '#FFFFFF');
+      buf.set(ex - side, y, '#FFFFFF');
+      buf.set(ex - side * 2, y + 1, '#FFFFFF');
+      buf.set(ex, y, eyeCol);
+    } else {
+      buf.set(ex - side * 2, y, eyeCol);
+      buf.set(ex - side, y, '#FFFFFF');
+      buf.set(ex, y, eyeCol);
+      buf.set(ex + side, y - 1, eyeCol);
+      buf.set(ex, y + 1, eyeCol);
+      buf.set(ex - side, y - 1, OUTLINE);
+    }
   }
 }
 
@@ -915,7 +1342,7 @@ function buildMonsterPixelGrid(
   eyeColor: string,
   isBoss: boolean,
   isMajorBoss: boolean,
-  frame: 0 | 1
+  frame: 0 | 1 | 'hurt'
 ): HTMLCanvasElement {
   const hi = shadeHex(primary, 1.28);
   const dark = shadeHex(secondary, 0.72);
@@ -925,7 +1352,9 @@ function buildMonsterPixelGrid(
   const body = new PixelGridBuffer(48, 48);
   const front = new PixelGridBuffer(48, 48);
 
-  const bob = frame === 1 ? -1 : 0;
+  const isHurt = frame === 'hurt';
+  const fNum = frame === 1 ? 1 : 0;
+  const bob = frame === 1 ? -1 : isHurt ? 1 : 0;
 
   switch (archetype) {
     case 'golem': {
@@ -951,7 +1380,7 @@ function buildMonsterPixelGrid(
           front.set(cx + dx, 27 + bob + dy, Math.abs(dx) + Math.abs(dy) <= 1 ? '#FFFFFF' : eyeColor);
         }
       }
-      drawPixelEyes(front, cx, 18 + bob, 5, eyeColor);
+      drawPixelEyes(front, cx, 18 + bob, 5, eyeColor, isHurt);
       break;
     }
 
@@ -959,7 +1388,7 @@ function buildMonsterPixelGrid(
       // 8 jointed pixel spider legs
       for (const side of [-1, 1]) {
         for (let i = 0; i < 4; i++) {
-          const step = (i + frame) % 2 === 0 ? -2 : 2;
+          const step = (i + fNum) % 2 === 0 ? -2 : 2;
           const sy = 20 + i * 4;
           const kx = cx + side * (16 + (i % 2) * 3);
           const ky = sy - 5 + step;
@@ -1021,7 +1450,7 @@ function buildMonsterPixelGrid(
       for (let sy = 27; sy <= 34; sy += 3) {
         front.fillRect(cx - 4, sy + bob, 9, 1, eyeColor);
       }
-      drawPixelEyes(front, cx, 17 + bob, 4, eyeColor);
+      drawPixelEyes(front, cx, 17 + bob, 4, eyeColor, isHurt);
       front.fillRect(cx - 3, 21 + bob, 7, 2, eyeColor);
       break;
     }
@@ -1044,7 +1473,7 @@ function buildMonsterPixelGrid(
       for (let tx = -3; tx <= 3; tx += 2) {
         front.set(cx + tx, 27 + bob, OUTLINE);
       }
-      drawPixelEyes(front, cx, 19 + bob, 3, eyeColor);
+      drawPixelEyes(front, cx, 19 + bob, 3, eyeColor, isHurt);
       const orbY = frame === 1 ? 14 : 16;
       for (const side of [-1, 1]) {
         front.fillEllipse(cx + side * 17, orbY, 2.5, 2.5, eyeColor, primary, '#FFFFFF');
@@ -1057,7 +1486,7 @@ function buildMonsterPixelGrid(
       // Writhing pixel tentacles
       for (let i = -3; i <= 3; i++) {
         if (i === 0) continue;
-        const sway = (i + frame) % 2 === 0 ? 3 : -3;
+        const sway = (i + fNum) % 2 === 0 ? 3 : -3;
         back.drawLine(cx + i * 3, 28, cx + i * 5 + sway, 36, primary, 2);
         back.drawLine(cx + i * 5 + sway, 36, cx + i * 4 - sway, 42, secondary, 2);
       }
@@ -1086,7 +1515,7 @@ function buildMonsterPixelGrid(
       body.fillEllipse(cx, 31 + bob, 8, 8, '#E0F2FE', '#BAE6FD', '#FFFFFF');
       body.applyOutline();
 
-      drawPixelEyes(front, cx, 20 + bob, 5, eyeColor);
+      drawPixelEyes(front, cx, 20 + bob, 5, eyeColor, isHurt);
       break;
     }
 
@@ -1153,7 +1582,7 @@ function buildMonsterPixelGrid(
         front.fillRect(cx + tx, 22 - open, 2, 2, '#FFFFFF');
       }
       front.fillRect(cx - 2, 25, 5, 4, '#FF3366');
-      drawPixelEyes(front, cx, 17 - open, 5, eyeColor);
+      drawPixelEyes(front, cx, 17 - open, 5, eyeColor, isHurt);
       break;
     }
   }
@@ -1181,11 +1610,16 @@ function buildMonsterPixelGrid(
 
 const monsterSpriteCache = new Map<
   string,
-  { frames: [HTMLCanvasElement, HTMLCanvasElement]; flash: [HTMLCanvasElement, HTMLCanvasElement] }
+  {
+    frames: [HTMLCanvasElement, HTMLCanvasElement];
+    hurt: HTMLCanvasElement;
+    flash: [HTMLCanvasElement, HTMLCanvasElement];
+  }
 >();
 
 export function getMonsterPixelSprites(m: MonsterInstance): {
   frames: [HTMLCanvasElement, HTMLCanvasElement];
+  hurt: HTMLCanvasElement;
   flash: [HTMLCanvasElement, HTMLCanvasElement];
 } {
   const key = `${m.archetype}|${m.primaryColor}|${m.secondaryColor}|${m.eyeColor}|${m.isBoss ? 1 : 0}|${m.isMajorBoss ? 1 : 0}`;
@@ -1210,8 +1644,18 @@ export function getMonsterPixelSprites(m: MonsterInstance): {
     m.isMajorBoss,
     1
   );
+  const hurt = buildMonsterPixelGrid(
+    m.archetype,
+    m.primaryColor,
+    m.secondaryColor,
+    m.eyeColor,
+    m.isBoss,
+    m.isMajorBoss,
+    'hurt'
+  );
   const pack = {
     frames: [f0, f1] as [HTMLCanvasElement, HTMLCanvasElement],
+    hurt,
     flash: [makeFlashSprite(f0), makeFlashSprite(f1)] as [HTMLCanvasElement, HTMLCanvasElement],
   };
   monsterSpriteCache.set(key, pack);

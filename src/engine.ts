@@ -579,6 +579,10 @@ export class GameEngine {
   }
 
   public endBladeHold(): void {
+    if (this.isBladeHeld && this.heldCurvePoints.length >= 6) {
+      const now = performance.now() / 1000;
+      this.evaluateHeldWideCurve(now, true);
+    }
     this.isBladeHeld = false;
     this.heldCurvePoints = [];
     this.curveChargeProgress = 0;
@@ -612,25 +616,25 @@ export class GameEngine {
       return;
     }
 
-    // 1. Track held pointer path to detect a Wide Curve Big Attack!
+    // 1. Record exact held mouse drag path to unleash a custom-shaped Big Slash!
     const now = performance.now() / 1000;
-    while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.58) {
+    while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.85) {
       this.heldCurvePoints.shift();
     }
     const lastCurvePt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
-    if (!lastCurvePt || Math.hypot(x - lastCurvePt.x, y - lastCurvePt.y) >= 10) {
+    if (!lastCurvePt || Math.hypot(x - lastCurvePt.x, y - lastCurvePt.y) >= 8) {
       this.heldCurvePoints.push({ x, y, time: now });
-      if (this.heldCurvePoints.length > 42) {
+      if (this.heldCurvePoints.length > 85) {
         this.heldCurvePoints.shift();
       }
     }
 
-    if (this.evaluateHeldWideCurve(now)) {
+    if (this.evaluateHeldWideCurve(now, false)) {
       return;
     }
 
-    // 2. Light straight-drag slashes only when dragging directly across the monster (not curving around it)
-    if (this.swipeCooldown <= 0 && this.curveChargeProgress < 0.28) {
+    // 2. Light straight-drag slashes only when dragging straight across the monster (not curving)
+    if (this.swipeCooldown <= 0 && this.curveChargeProgress < 0.26) {
       const distMoved = Math.hypot(x - prevX, y - prevY);
       const distToMonster = Math.hypot(x - this.monster.x, y - this.monster.y);
       const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 42;
@@ -642,7 +646,7 @@ export class GameEngine {
     }
   }
 
-  private evaluateHeldWideCurve(now: number): boolean {
+  private evaluateHeldWideCurve(now: number, forceRelease: boolean): boolean {
     const pts = this.heldCurvePoints;
     if (pts.length < 6) {
       this.curveChargeProgress = 0;
@@ -652,27 +656,28 @@ export class GameEngine {
     let bestProgress = 0;
     let bestStartIdx = -1;
     let bestDiag = 0;
+    let bestLen = 0;
 
     for (let s = 0; s <= pts.length - 6; s++) {
+      const count = pts.length - s;
       let subLen = 0;
       let minX = pts[s].x;
       let maxX = pts[s].x;
       let minY = pts[s].y;
       let maxY = pts[s].y;
-      let area2 = 0;
-      let netTurn = 0;
+      let meanX = 0;
+      let meanY = 0;
       let absTurn = 0;
       let sharpKinks = 0;
 
       for (let i = s; i < pts.length; i++) {
         const cur = pts[i];
+        meanX += cur.x;
+        meanY += cur.y;
         if (cur.x < minX) minX = cur.x;
         if (cur.x > maxX) maxX = cur.x;
         if (cur.y < minY) minY = cur.y;
         if (cur.y > maxY) maxY = cur.y;
-
-        const nxt = i + 1 < pts.length ? pts[i + 1] : pts[s];
-        area2 += cur.x * nxt.y - nxt.x * cur.y;
 
         if (i > s) {
           subLen += Math.hypot(cur.x - pts[i - 1].x, cur.y - pts[i - 1].y);
@@ -684,38 +689,67 @@ export class GameEngine {
           const vy2 = pts[i + 1].y - cur.y;
           const dTheta = Math.atan2(vx1 * vy2 - vy1 * vx2, vx1 * vx2 + vy1 * vy2);
           if (Math.abs(dTheta) > 2.35) sharpKinks++;
-          netTurn += dTheta;
           absTurn += Math.abs(dTheta);
         }
       }
 
       if (sharpKinks > 1) continue;
-      const coherence = absTurn > 0.001 ? Math.abs(netTurn) / absTurn : 0;
-      if (coherence < 0.48) continue;
+
+      meanX /= count;
+      meanY /= count;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      for (let i = s; i < pts.length; i++) {
+        const dx = pts[i].x - meanX;
+        const dy = pts[i].y - meanY;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      sxx /= count;
+      syy /= count;
+      sxy /= count;
+
+      // Minor-axis spread from 2x2 covariance accepts C-curves, arches, scoops, S-waves & loops while rejecting straight lines!
+      const trace = sxx + syy;
+      const det = Math.max(0, sxx * syy - sxy * sxy);
+      const disc = Math.sqrt(Math.max(0, trace * trace * 0.25 - det));
+      const lambdaMin = Math.max(0, trace * 0.5 - disc);
+      const minorWidth = Math.sqrt(lambdaMin) * 2.83;
 
       const subDiag = Math.hypot(maxX - minX, maxY - minY);
-      const absArea = Math.abs(area2) * 0.5;
 
-      const pLen = subLen / 195;
-      const pDiag = subDiag / 135;
-      const pArea = absArea / 4400;
-      const pTurn = Math.abs(netTurn) / 0.85;
-      const progress = Math.min(1, Math.min(pLen, pDiag, pArea, pTurn));
+      const pLen = subLen / 185;
+      const pDiag = subDiag / 130;
+      const pMinor = minorWidth / 34;
+      const pTurn = absTurn / 0.85;
+      const progress = Math.min(1, Math.min(pLen, pDiag, pMinor, pTurn));
 
-      if (progress > bestProgress) {
+      // Prefer the earliest start index that reaches full progress so the ENTIRE dragged curve shape is preserved!
+      if (progress > bestProgress || (progress >= 1 && bestProgress >= 1 && subLen > bestLen)) {
         bestProgress = progress;
         bestStartIdx = s;
         bestDiag = subDiag;
+        bestLen = subLen;
       }
     }
 
     this.curveChargeProgress = this.wideCurveCooldown > 0 ? 0 : bestProgress;
 
-    if (bestProgress >= 1 && bestStartIdx >= 0 && this.wideCurveCooldown <= 0) {
+    const lastPt = pts[pts.length - 1];
+    const pausedAtEnd = now - lastPt.time >= 0.08;
+    const completedHugeHoldSweep = bestLen >= 440;
+
+    if (
+      bestProgress >= 1 &&
+      bestStartIdx >= 0 &&
+      this.wideCurveCooldown <= 0 &&
+      (forceRelease || pausedAtEnd || completedHugeHoldSweep)
+    ) {
       const arcSlice = pts.slice(bestStartIdx).map((p) => ({ x: p.x, y: p.y }));
-      const last = pts[pts.length - 1];
-      this.wideCurveCooldown = 0.72;
-      this.heldCurvePoints = [{ x: last.x, y: last.y, time: now }];
+      this.wideCurveCooldown = 0.65;
+      this.heldCurvePoints = [{ x: lastPt.x, y: lastPt.y, time: now }];
       this.curveChargeProgress = 0;
       this.performWideCurveAttack(arcSlice, bestDiag);
       return true;
@@ -724,11 +758,31 @@ export class GameEngine {
     return false;
   }
 
+  private smoothCurvePoints(
+    pts: Array<{ x: number; y: number }>
+  ): Array<{ x: number; y: number }> {
+    if (pts.length < 3) return pts;
+    let cur = pts;
+    for (let pass = 0; pass < 2; pass++) {
+      const next: Array<{ x: number; y: number }> = [cur[0]];
+      for (let i = 0; i < cur.length - 1; i++) {
+        const p0 = cur[i];
+        const p1 = cur[i + 1];
+        next.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
+        next.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
+      }
+      next.push(cur[cur.length - 1]);
+      cur = next;
+    }
+    return cur;
+  }
+
   private performWideCurveAttack(
-    curvePts: Array<{ x: number; y: number }>,
+    rawCurvePts: Array<{ x: number; y: number }>,
     curveSpan: number
   ): void {
     const skin = this.getEquippedSwordSkin();
+    const curvePts = this.smoothCurvePoints(rawCurvePts);
     const first = curvePts[0];
     const last = curvePts[curvePts.length - 1];
 
@@ -750,28 +804,16 @@ export class GameEngine {
 
     this.triggerCursorSwing(true, true);
 
-    // Check generous wide-arc cleave reach against the Boss!
-    let minPathDist = Infinity;
-    for (const p of curvePts) {
-      const d = Math.hypot(p.x - this.monster.x, p.y - this.monster.y);
-      if (d < minPathDist) minPathDist = d;
-    }
-    const centerDist = Math.hypot(cx - this.monster.x, cy - this.monster.y);
-    const monsterBodyR = this.arena.monsterRadius * this.monster.scale;
-    const hitsMonster =
-      minPathDist <= monsterBodyR * 1.35 + 115 ||
-      centerDist <= curveSpan * 0.68 + monsterBodyR;
+    // Clear any initial click/whiff crescent from starting the hold so only your custom-shaped Big Slash shines!
+    this.slashArcs = this.slashArcs.filter((a) => a.isGrandCurve || a.isHeavenly);
 
-    const waveX = hitsMonster ? (this.monster.x * 0.65 + cx * 0.35) : cx;
-    const waveY = hitsMonster ? (this.monster.y * 0.65 + cy * 0.35) : cy;
-
-    // Unleash ONE colossal, deep-bowed Grand Crescent Wave matching your sweep!
+    // Unleash the Big Slash in the EXACT curved shape of your mouse drag!
     this.slashArcs.push({
-      x: waveX,
-      y: waveY,
+      x: cx,
+      y: cy,
       angle: sweepAngle,
-      length: Math.max(290, this.arena.monsterRadius * 3.35),
-      thickness: 28,
+      length: Math.max(220, curveSpan),
+      thickness: 26,
       color: skin.slashColor,
       glow: skin.slashGlow,
       isCrit: true,
@@ -779,9 +821,26 @@ export class GameEngine {
       isSpirit: false,
       isHeavenly: false,
       isGrandCurve: true,
+      curvePoints: curvePts,
       life: 0,
-      maxLife: 0.19,
+      maxLife: 0.22,
     });
+
+    // Check if the dragged curve passed through or wrapped around the Boss!
+    let minPathDist = Infinity;
+    let closestPt = last;
+    for (const p of curvePts) {
+      const d = Math.hypot(p.x - this.monster.x, p.y - this.monster.y);
+      if (d < minPathDist) {
+        minPathDist = d;
+        closestPt = p;
+      }
+    }
+    const centerDist = Math.hypot(cx - this.monster.x, cy - this.monster.y);
+    const monsterBodyR = this.arena.monsterRadius * this.monster.scale;
+    const hitsMonster =
+      minPathDist <= monsterBodyR * 1.3 + 95 ||
+      centerDist <= curveSpan * 0.58 + monsterBodyR;
 
     if (!hitsMonster) {
       sound.playWideCurveSlash(false);
@@ -840,8 +899,8 @@ export class GameEngine {
     }
     dmg = Math.max(3, Math.round(dmg));
 
-    const hitX = this.monster.x;
-    const hitY = this.monster.y;
+    const hitX = closestPt.x * 0.4 + this.monster.x * 0.6;
+    const hitY = closestPt.y * 0.4 + this.monster.y * 0.6;
 
     sound.playWideCurveSlash(true);
 
@@ -1845,10 +1904,12 @@ export class GameEngine {
     }
     if (this.isBladeHeld && this.heldCurvePoints.length > 0) {
       const now = performance.now() / 1000;
-      while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.58) {
+      while (this.heldCurvePoints.length > 0 && now - this.heldCurvePoints[0].time > 0.85) {
         this.heldCurvePoints.shift();
       }
-      if (this.heldCurvePoints.length < 6) {
+      if (this.heldCurvePoints.length >= 6) {
+        this.evaluateHeldWideCurve(now, false);
+      } else {
         this.curveChargeProgress = Math.max(0, this.curveChargeProgress - rawDt * 4);
       }
     }

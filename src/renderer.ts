@@ -662,6 +662,11 @@ export class GameRenderer {
     const alpha = Math.max(0, Math.pow(1 - t, 1.35));
     if (alpha <= 0.02) return;
 
+    if (arc.isGrandCurve && arc.curvePoints && arc.curvePoints.length >= 4) {
+      this.drawCustomCurveSlash(ctx, arc, t, alpha);
+      return;
+    }
+
     const cx = Math.round(arc.x / PIXEL_SCALE);
     const cy = Math.round(arc.y / PIXEL_SCALE);
     const halfLen = Math.round((arc.length / PIXEL_SCALE) * 0.5);
@@ -720,6 +725,128 @@ export class GameRenderer {
                 : Math.max(1, Math.floor(maxThick * effTaper * 0.55));
         const off = Math.floor(sz / 2);
         ctx.fillRect(wx - off, wy - off, sz, sz);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawCustomCurveSlash(
+    ctx: CanvasRenderingContext2D,
+    arc: SlashArc,
+    t: number,
+    alpha: number
+  ): void {
+    const pts = arc.curvePoints!;
+    const maxHalfW = Math.max(0.8, ((arc.thickness / PIXEL_SCALE) * 0.5) * (1 - t * 0.62));
+    const tailCut = Math.max(0, (t - 0.08) * 0.58);
+
+    // Convert to pixel-canvas coordinates & compute centroid for outward wave drift
+    const pxPts = pts.map((p) => ({ x: p.x / PIXEL_SCALE, y: p.y / PIXEL_SCALE }));
+    let cx = 0;
+    let cy = 0;
+    for (const p of pxPts) {
+      cx += p.x;
+      cy += p.y;
+    }
+    cx /= pxPts.length;
+    cy /= pxPts.length;
+
+    // Evenly sample every 0.65 game pixels along the exact mouse drag path!
+    const samples: Array<{ x: number; y: number; nx: number; ny: number; u: number }> = [];
+    let totalLen = 0;
+    const segLens: number[] = [];
+    for (let i = 0; i < pxPts.length - 1; i++) {
+      const l = Math.hypot(pxPts[i + 1].x - pxPts[i].x, pxPts[i + 1].y - pxPts[i].y);
+      segLens.push(l);
+      totalLen += l;
+    }
+    if (totalLen < 2) return;
+
+    let outwardVote = 0;
+    for (let i = 0; i < pxPts.length - 1; i++) {
+      const p0 = pxPts[i];
+      const p1 = pxPts[i + 1];
+      const segLen = segLens[i];
+      if (segLen < 0.01) continue;
+      const tx = (p1.x - p0.x) / segLen;
+      const ty = (p1.y - p0.y) / segLen;
+      const midX = (p0.x + p1.x) * 0.5;
+      const midY = (p0.y + p1.y) * 0.5;
+      outwardVote += -ty * (midX - cx) + tx * (midY - cy);
+    }
+    const normalSign = outwardVote >= 0 ? 1 : -1;
+
+    let distSoFar = 0;
+    for (let i = 0; i < pxPts.length - 1; i++) {
+      const p0 = pxPts[i];
+      const p1 = pxPts[i + 1];
+      const segLen = segLens[i];
+      if (segLen < 0.01) continue;
+
+      const tx = (p1.x - p0.x) / segLen;
+      const ty = (p1.y - p0.y) / segLen;
+      const nx = -ty * normalSign;
+      const ny = tx * normalSign;
+
+      const subSteps = Math.max(1, Math.ceil(segLen / 0.6));
+      for (let s = 0; s < subSteps; s++) {
+        const frac = s / subSteps;
+        const u = (distSoFar + segLen * frac) / totalLen;
+        const drift = t * 2.4;
+        samples.push({
+          x: p0.x + (p1.x - p0.x) * frac + nx * drift,
+          y: p0.y + (p1.y - p0.y) * frac + ny * drift,
+          nx,
+          ny,
+          u,
+        });
+      }
+      distSoFar += segLen;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    for (let pass = 0; pass < 4; pass++) {
+      if (pass === 0 && t > 0.65) continue;
+      if (pass === 3 && t > 0.4) continue;
+
+      ctx.fillStyle =
+        pass === 0
+          ? OUTLINE
+          : pass === 1
+            ? arc.glow
+            : pass === 2
+              ? arc.color
+              : '#FFFFFF';
+
+      for (let i = 0; i < samples.length; i++) {
+        const smp = samples[i];
+        if (smp.u < tailCut) continue;
+
+        const normU = (smp.u - tailCut) / Math.max(0.15, 1 - tailCut);
+        // Taper to sharp sword points at both start (0) and end (1), fullest along the curve!
+        const taper = Math.pow(Math.sin(Math.min(1, Math.max(0, normU)) * Math.PI), 0.72);
+        if (taper <= 0.04) continue;
+        if (pass === 3 && taper < 0.35) continue;
+
+        const hw =
+          pass === 0
+            ? maxHalfW * taper + 1.2
+            : pass === 1
+              ? maxHalfW * taper + 0.55
+              : pass === 2
+                ? Math.max(0.35, maxHalfW * taper - 0.15)
+                : Math.max(0.2, maxHalfW * taper * 0.42);
+
+        const ribSteps = Math.max(1, Math.ceil(hw * 2.4));
+        for (let r = -ribSteps; r <= ribSteps; r++) {
+          const offset = (r / ribSteps) * hw;
+          const rx = Math.round(smp.x + smp.nx * offset);
+          const ry = Math.round(smp.y + smp.ny * offset);
+          ctx.fillRect(rx, ry, 1, 1);
+        }
       }
     }
 

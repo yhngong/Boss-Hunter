@@ -380,27 +380,7 @@ export class GameRenderer {
       }
     }
 
-    // 9. Pixel-Snapped Crescent Slash Arcs & Full-Screen Execution Cleave Flashes!
-    for (const cf of this.engine.cleaveFlashes) {
-      const ct = cf.life / cf.maxLife;
-      if (ct >= 1) continue;
-      const fx = Math.round(cf.x / PIXEL_SCALE);
-      const fy = Math.round(cf.y / PIXEL_SCALE);
-      const ca = Math.cos(cf.angle);
-      const sa = Math.sin(cf.angle);
-      const thick = Math.max(1, Math.round(4 * (1 - ct)));
-      for (let d = -180; d <= 180; d += 1) {
-        const lx = Math.round(fx + d * ca);
-        const ly = Math.round(fy + d * sa);
-        ctx.fillStyle = cf.color;
-        ctx.fillRect(lx - Math.floor(thick / 2), ly - Math.floor(thick / 2), thick + 1, thick + 1);
-        if (ct < 0.55) {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(lx, ly, Math.max(1, thick - 1), Math.max(1, thick - 1));
-        }
-      }
-    }
-
+    // 9. Pixel-Snapped Crescent Slash Arcs!
     for (const arc of this.engine.slashArcs) {
       this.drawPixelSlashArc(ctx, arc);
     }
@@ -858,7 +838,7 @@ export class GameRenderer {
       const tx = Math.round(pt.x / PIXEL_SCALE);
       const ty = Math.round(pt.y / PIXEL_SCALE);
       const sz = pt.age < 0.055 ? (fever ? 3 : 2) : 1;
-      ctx.fillStyle = pt.age < 0.04 ? '#FFFFFF' : fever ? '#72FF1D' : skin.slashColor;
+      ctx.fillStyle = pt.age < 0.04 ? '#FFFFFF' : skin.slashColor;
       ctx.fillRect(tx, ty, sz, sz);
     }
 
@@ -881,14 +861,8 @@ export class GameRenderer {
         swingAngleOffset = slashCurve * arcSpan * this.engine.swingDir;
       }
 
-      // Wide pixel crescent smear around cursor during swing!
-      ctx.fillStyle = fever
-        ? '#72FF1D'
-        : this.engine.swingIsFinisher
-          ? '#63F0FF'
-          : this.engine.swingIsCrit
-            ? '#FFE44D'
-            : skin.slashColor;
+      // Wide pixel crescent smear around cursor during swing (always matches equipped sword)!
+      ctx.fillStyle = skin.slashColor;
       for (let a = -6; a <= 6; a++) {
         const ang = -Math.PI * 0.75 + swingAngleOffset * 0.55 + a * 0.14;
         const sx = Math.round(12 + Math.cos(ang) * 15);

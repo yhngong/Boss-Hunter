@@ -163,15 +163,6 @@ export interface WoundScar {
   maxLife: number;
 }
 
-export interface ScreenCleaveFlash {
-  x: number;
-  y: number;
-  angle: number;
-  color: string;
-  life: number;
-  maxLife: number;
-}
-
 export interface MonsterInstance {
   name: string;
   epithet: string;

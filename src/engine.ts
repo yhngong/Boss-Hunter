@@ -26,7 +26,6 @@ import {
   MonsterInstance,
   Particle,
   SaveData,
-  ScreenCleaveFlash,
   SkillId,
   SkillRuntimeState,
   SlashArc,
@@ -78,7 +77,6 @@ export class GameEngine {
 
   // Visual entities
   public slashArcs: SlashArc[] = [];
-  public cleaveFlashes: ScreenCleaveFlash[] = [];
   public coins: CoinDrop[] = [];
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
@@ -675,7 +673,7 @@ export class GameEngine {
         angle: baseAngle,
         length: 112,
         thickness: 7,
-        color: '#94a3b8',
+        color: skin.slashColor,
         glow: skin.slashGlow,
         isCrit: false,
         isWeakSpot: false,
@@ -751,25 +749,14 @@ export class GameEngine {
       (berserkActive || feverActive ? 1.25 : 1) *
       (hitWeakSpot || isFinisher ? 1.2 : 1);
 
-    const primarySlashColor = feverActive
-      ? '#72ff1d'
-      : berserkActive
-        ? '#ffe44d'
-        : skin.slashColor;
-    const primaryGlow = feverActive
-      ? '#17c8ff'
-      : berserkActive
-        ? '#ff3366'
-        : skin.slashGlow;
-
     this.slashArcs.push({
       x: arenaX,
       y: arenaY,
       angle: baseAngle,
       length: arcLength,
       thickness: isCrit ? 16 : 11,
-      color: primarySlashColor,
-      glow: primaryGlow,
+      color: skin.slashColor,
+      glow: skin.slashGlow,
       isCrit,
       isWeakSpot: hitWeakSpot,
       isSpirit: false,
@@ -778,7 +765,7 @@ export class GameEngine {
       maxLife: isCrit ? 0.25 : 0.18,
     });
 
-    // Twin X-Cleave on Weak Spot, 5th-Hit Finisher, or Blade Fever!
+    // Twin X-Cleave on Weak Spot, 5th-Hit Finisher, or Blade Fever (all matching equipped sword color!)
     if (hitWeakSpot || isFinisher || feverActive) {
       this.slashArcs.push({
         x: arenaX,
@@ -786,25 +773,14 @@ export class GameEngine {
         angle: baseAngle + (hitWeakSpot || isFinisher ? Math.PI * 0.5 : 0.42),
         length: arcLength * 0.94,
         thickness: 13,
-        color: hitWeakSpot ? '#ff7597' : '#ffe44d',
-        glow: '#ffffff',
+        color: skin.slashColor,
+        glow: skin.slashGlow,
         isCrit: true,
         isWeakSpot: hitWeakSpot,
         isSpirit: false,
         isHeavenly: false,
         life: 0,
         maxLife: 0.26,
-      });
-    }
-
-    if (hitWeakSpot) {
-      this.cleaveFlashes.push({
-        x: arenaX,
-        y: arenaY,
-        angle: baseAngle,
-        color: '#ff3366',
-        life: 0,
-        maxLife: 0.18,
       });
     }
 
@@ -833,7 +809,7 @@ export class GameEngine {
       offsetY: (hitY - this.monster.y) / Math.max(1, this.arena.monsterRadius),
       angle: baseAngle,
       length: isCrit ? 58 : 42,
-      color: hitWeakSpot ? '#ff3366' : feverActive ? '#72ff1d' : skin.slashColor,
+      color: skin.slashColor,
       life: 0,
       maxLife: 0.55,
     });
@@ -844,7 +820,7 @@ export class GameEngine {
     this.spawnHitParticles(
       hitX,
       hitY,
-      hitWeakSpot ? '#ff7597' : feverActive ? '#72ff1d' : isCrit ? '#ffe44d' : skin.slashColor,
+      skin.slashColor,
       hitWeakSpot ? 22 : isFinisher ? 16 : isCrit ? 13 : 8
     );
 
@@ -933,16 +909,6 @@ export class GameEngine {
     sound.playMonsterKill(slain.isBoss);
     this.triggerSingleImpactFrame(killX, killY, killingSlashAngle, true, slain);
     this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 18 : 8);
-
-    // Full-arena execution cleave flash line!
-    this.cleaveFlashes.push({
-      x: killX,
-      y: killY,
-      angle: killingSlashAngle,
-      color: slain.isBoss ? '#ffe44d' : '#63f0ff',
-      life: 0,
-      maxLife: slain.isBoss ? 0.32 : 0.2,
-    });
 
     // Add split/dissolve ghost animation at exact kill coordinates!
     this.dyingGhosts.push({
@@ -1265,6 +1231,7 @@ export class GameEngine {
     if (skillId === 'heavenly_cleave') {
       // Instant colossal overhead sky-blade strike tracking the Boss's live position!
       st.cooldownRemaining = cd;
+      const skin = this.getEquippedSwordSkin();
       const mx = this.monster.x;
       const my = this.monster.y;
       const dmg = Math.round(this.getSlashDamage() * def.getEffectValue(st.level));
@@ -1276,18 +1243,18 @@ export class GameEngine {
         x: mx,
         y: my,
         angle: -Math.PI * 0.5,
-        length: this.arena.monsterRadius * 3.1,
-        thickness: 26,
-        color: '#e0f2fe',
-        glow: '#38bdf8',
+        length: this.arena.monsterRadius * 2.2,
+        thickness: 22,
+        color: skin.slashColor,
+        glow: skin.slashGlow,
         isCrit: true,
         isWeakSpot: false,
         isSpirit: false,
         isHeavenly: true,
         life: 0,
-        maxLife: 0.45,
+        maxLife: 0.38,
       });
-      this.spawnHitParticles(mx, my, '#38bdf8', 28);
+      this.spawnHitParticles(mx, my, skin.slashColor, 28);
       this.applyDamageToMonster(dmg, mx, my - 18, true, false, -Math.PI * 0.5);
       this.markUiDirty();
       return true;
@@ -1662,14 +1629,6 @@ export class GameEngine {
       this.feverCharge = Math.max(0, this.feverCharge - rawDt * 8);
     }
 
-    // Cleave flashes update even during hit-stop!
-    for (let i = this.cleaveFlashes.length - 1; i >= 0; i--) {
-      this.cleaveFlashes[i].life += rawDt;
-      if (this.cleaveFlashes[i].life >= this.cleaveFlashes[i].maxLife) {
-        this.cleaveFlashes.splice(i, 1);
-      }
-    }
-
     // Strict single-frame impact freeze!
     if (this.hitStopFrames > 0) {
       this.hitStopFrames -= 1;
@@ -1711,6 +1670,7 @@ export class GameEngine {
     }
 
     // 3. Phantom Flurry active skill auto-slashes!
+    const equippedSkin = this.getEquippedSwordSkin();
     const flurry = this.state.skills.phantom_flurry;
     if (flurry && flurry.level > 0 && flurry.activeRemaining > 0) {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'phantom_flurry')!;
@@ -1728,8 +1688,8 @@ export class GameEngine {
           angle: ang,
           length: 120,
           thickness: 7,
-          color: '#e9d5ff',
-          glow: '#a855f7',
+          color: equippedSkin.slashColor,
+          glow: equippedSkin.slashGlow,
           isCrit: false,
           isWeakSpot: false,
           isSpirit: true,
@@ -1756,24 +1716,14 @@ export class GameEngine {
         const ang = (Math.random() - 0.5) * Math.PI;
 
         if (this.state.showSpiritSlashes && this.slashArcs.length < 22) {
-          // Pick color from highest owned spirit blade
-          let spiritColor = '#67e8f9';
-          let spiritGlow = '#0891b2';
-          for (let i = SPIRIT_BLADES.length - 1; i >= 0; i--) {
-            if ((this.state.spiritLevels[SPIRIT_BLADES[i].id] ?? 0) > 0) {
-              spiritColor = SPIRIT_BLADES[i].accentColor;
-              spiritGlow = SPIRIT_BLADES[i].glowColor;
-              break;
-            }
-          }
           this.slashArcs.push({
             x: ox,
             y: oy,
             angle: ang,
             length: 92,
             thickness: 5,
-            color: spiritColor,
-            glow: spiritGlow,
+            color: equippedSkin.slashColor,
+            glow: equippedSkin.slashGlow,
             isCrit: false,
             isWeakSpot: false,
             isSpirit: true,

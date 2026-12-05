@@ -935,15 +935,6 @@ function openSettingsModal(): void {
 
     <div class="settings-box">
       <div class="settings-row">
-        <span class="settings-label">Impact Frames</span>
-        <button type="button" id="impact-frames-btn" class="iron-btn iron-btn-sm ${engine.state.impactFrames !== false ? 'state-ready' : 'state-muted'}">
-          ${engine.state.impactFrames !== false ? 'ON' : 'OFF'}
-        </button>
-      </div>
-    </div>
-
-    <div class="settings-box">
-      <div class="settings-row">
         <span class="settings-label">CRT Pixel Scanlines</span>
         <button type="button" id="scanline-toggle-btn" class="iron-btn iron-btn-sm ${engine.state.crtScanlines ? 'state-ready' : 'state-muted'}">
           ${engine.state.crtScanlines ? 'ON' : 'OFF'}
@@ -989,12 +980,6 @@ function openSettingsModal(): void {
   document.getElementById('theme-light-btn')?.addEventListener('click', () => {
     engine.state.themeMode = 'light';
     applyThemeAndScanlines();
-    engine.saveState();
-    openSettingsModal();
-  });
-
-  document.getElementById('impact-frames-btn')?.addEventListener('click', () => {
-    engine.state.impactFrames = engine.state.impactFrames === false ? true : false;
     engine.saveState();
     openSettingsModal();
   });

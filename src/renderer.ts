@@ -1,5 +1,5 @@
 import { getBiomeForStage } from './data';
-import { GameEngine, ImpactFrameEvent } from './engine';
+import { GameEngine } from './engine';
 import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
 import { MonsterInstance, SlashArc } from './types';
 
@@ -170,7 +170,7 @@ export class GameRenderer {
 
   public render(dt: number): void {
     this.clock += dt;
-    this.renderPixelArena(dt);
+    this.renderPixelArena();
     this.renderPixelSwordCursor();
   }
 
@@ -178,7 +178,7 @@ export class GameRenderer {
   // 16-BIT PIXEL ARENA RENDERER
   // =========================================================================
 
-  private renderPixelArena(dt: number): void {
+  private renderPixelArena(): void {
     const ctx = this.arenaCtx;
     ctx.imageSmoothingEnabled = false;
 
@@ -188,14 +188,6 @@ export class GameRenderer {
     const stagePw = Math.floor(this.engine.arena.width / PIXEL_SCALE);
     const stageCenterPx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
     const mr = Math.round(this.engine.arena.monsterRadius / PIXEL_SCALE);
-
-    // Check for an active Sakuga Impact Frame!
-    const impact = this.engine.getActiveImpactFrame();
-    if (impact && impact.heavy) {
-      this.renderHeavySakugaImpactFrame(ctx, pw, ph, stagePw, groundPy, mr, impact);
-      this.engine.stepRenderedImpactFrame(dt);
-      return;
-    }
 
     const biome = getBiomeForStage(this.engine.state.stage);
 
@@ -307,7 +299,7 @@ export class GameRenderer {
 
       const pack = getMonsterPixelSprites(m);
       const sprite =
-        m.hitFlash > 0.45
+        m.hitFlash > 0
           ? pack.flash[frame]
           : m.hurtTimer > 0
             ? pack.hurt
@@ -398,12 +390,6 @@ export class GameRenderer {
       this.drawPixelSlashArc(ctx, arc);
     }
 
-    // Tactical contrast impact overlay on normal slashes!
-    if (impact && !impact.heavy) {
-      this.renderNormalImpactOverlay(ctx, pw, ph, mr, impact);
-      this.engine.stepRenderedImpactFrame(dt);
-    }
-
     // 10. Retro Pixel Boss / Unlock Banner
     if (this.engine.bannerTimer > 0) {
       const bx = Math.floor(stagePw * 0.5);
@@ -422,130 +408,6 @@ export class GameRenderer {
     }
 
     ctx.restore();
-  }
-
-  private renderHeavySakugaImpactFrame(
-    ctx: CanvasRenderingContext2D,
-    pw: number,
-    ph: number,
-    stagePw: number,
-    groundPy: number,
-    mr: number,
-    impact: ImpactFrameEvent
-  ): void {
-    ctx.save();
-    // Classic 2-beat Anime Sakuga Impact Frame:
-    // Beat 1 (opening flash): Stark White background + Pitch-Black silhouette!
-    // Beat 2 (main hold): Pitch-Black void + Stark White silhouette & expanding speed-rays!
-    const progress = Math.max(0, Math.min(1, impact.elapsed / Math.max(0.001, impact.duration)));
-    const invertWhite = progress < 0.22;
-    const bgCol = invertWhite ? '#F8FAFC' : '#090710';
-    const fgCol = invertWhite ? '#090710' : '#FFFFFF';
-
-    ctx.fillStyle = bgCol;
-    ctx.fillRect(0, 0, pw, ph);
-
-    ctx.fillStyle = fgCol;
-    ctx.fillRect(2, groundPy, stagePw - 4, 2);
-    ctx.fillRect(2, 2, stagePw - 4, 2);
-    ctx.fillRect(2, ph - 4, stagePw - 4, 2);
-
-    const ix = Math.round(impact.x / PIXEL_SCALE);
-    const iy = Math.round(impact.y / PIXEL_SCALE);
-    const mx = Math.round(impact.monster.x / PIXEL_SCALE);
-    const my = Math.round(impact.monster.y / PIXEL_SCALE);
-    const spriteSize = Math.round(mr * 2.15 * impact.monster.scale);
-
-    // 16 stark pixel speed-rays shooting radially outward across the multi-frame hold!
-    const rayPush = Math.round(progress * 14);
-    ctx.fillStyle = fgCol;
-    for (let r = 0; r < 16; r++) {
-      const ang = (r / 16) * Math.PI * 2 + impact.angle * 0.35;
-      const ca = Math.cos(ang);
-      const sa = Math.sin(ang);
-      const startDist = (r % 2 === 0 ? 14 : 26) + rayPush;
-      const endDist = r % 2 === 0 ? 220 : 165;
-      const thick = r % 4 === 0 ? 2 : 1;
-      for (let d = startDist; d <= endDist; d += 2) {
-        const rx = Math.round(ix + ca * d);
-        const ry = Math.round(iy + sa * d);
-        if (rx < 0 || rx >= stagePw) continue;
-        ctx.fillRect(rx, ry, thick, thick);
-      }
-    }
-
-    // High-contrast Boss silhouette!
-    const pack = getMonsterPixelSprites(impact.monster);
-    ctx.drawImage(
-      invertWhite ? pack.dark : pack.flash[0],
-      Math.round(mx - spriteSize / 2),
-      Math.round(my - spriteSize / 2),
-      spriteSize,
-      spriteSize
-    );
-
-    // Razor slash gap carved cleanly across the Boss silhouette!
-    const ca = Math.cos(impact.angle);
-    const sa = Math.sin(impact.angle);
-    const cutHalf = Math.round(spriteSize * 0.62);
-    ctx.fillStyle = bgCol;
-    for (let d = -cutHalf; d <= cutHalf; d++) {
-      ctx.fillRect(Math.round(ix + ca * d) - 2, Math.round(iy + sa * d) - 2, 5, 5);
-    }
-    ctx.fillStyle = fgCol;
-    for (let d = -cutHalf - 8; d <= cutHalf + 8; d++) {
-      ctx.fillRect(Math.round(ix + ca * d), Math.round(iy + sa * d), 2, 2);
-    }
-
-    // Cross impact star at sword contact point
-    ctx.fillRect(ix - 9, iy - 1, 19, 3);
-    ctx.fillRect(ix - 1, iy - 9, 3, 19);
-
-    ctx.restore();
-  }
-
-  private renderNormalImpactOverlay(
-    ctx: CanvasRenderingContext2D,
-    pw: number,
-    ph: number,
-    mr: number,
-    impact: ImpactFrameEvent
-  ): void {
-    const ix = Math.round(impact.x / PIXEL_SCALE);
-    const iy = Math.round(impact.y / PIXEL_SCALE);
-    const mx = Math.round(impact.monster.x / PIXEL_SCALE);
-    const my = Math.round(impact.monster.y / PIXEL_SCALE);
-    const spriteSize = Math.round(mr * 2.1 * impact.monster.scale);
-
-    // Subtle 1-frame dark contrast snap + stark white Boss silhouette + black cut seam + 8 impact spikes!
-    ctx.fillStyle = 'rgba(9, 7, 16, 0.42)';
-    ctx.fillRect(-6, -6, pw + 12, ph + 12);
-
-    const pack = getMonsterPixelSprites(impact.monster);
-    ctx.drawImage(
-      pack.flash[0],
-      Math.round(mx - spriteSize / 2),
-      Math.round(my - spriteSize / 2),
-      spriteSize,
-      spriteSize
-    );
-
-    const ca = Math.cos(impact.angle);
-    const sa = Math.sin(impact.angle);
-    ctx.fillStyle = '#090710';
-    for (let d = -48; d <= 48; d++) {
-      ctx.fillRect(Math.round(ix + ca * d) - 1, Math.round(iy + sa * d) - 1, 3, 3);
-    }
-
-    ctx.fillStyle = '#FFFFFF';
-    for (let r = 0; r < 8; r++) {
-      const ang = (r / 8) * Math.PI * 2 + impact.angle;
-      const rca = Math.cos(ang);
-      const rsa = Math.sin(ang);
-      for (let d = 8; d <= 30; d += 2) {
-        ctx.fillRect(Math.round(ix + rca * d), Math.round(iy + rsa * d), 2, 2);
-      }
-    }
   }
 
   private drawDitherSeam(

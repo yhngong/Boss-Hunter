@@ -44,17 +44,6 @@ export interface ArenaMetrics {
   groundY: number;
 }
 
-export interface ImpactFrameEvent {
-  x: number;
-  y: number;
-  angle: number;
-  heavy: boolean;
-  elapsed: number;
-  duration: number;
-  minFramesLeft: number;
-  monster: MonsterInstance;
-}
-
 export class GameEngine {
   public state: SaveData;
 
@@ -84,10 +73,8 @@ export class GameEngine {
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
 
-  // Screen shake & multi-frame sakuga impact frames!
+  // Screen shake
   public shakeIntensity = 0;
-  private activeImpactFrame: ImpactFrameEvent | null = null;
-  private impactCooldown = 0;
 
   // Combo & Blade Fever Overdrive state
   public comboCount = 0;
@@ -844,20 +831,19 @@ export class GameEngine {
     }
 
     const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
-    let dmg = this.getSlashDamage() * 3.2 * this.getComboMultiplier() * feverMult;
+    let dmg = this.getSlashDamage() * 7.5 * this.getComboMultiplier() * feverMult;
     if (isCrit) {
       dmg *= this.getCritMultiplier();
     }
     if (hitWeakSpot) {
       dmg *= this.getWeakSpotMultiplier();
     }
-    dmg = Math.max(2, Math.round(dmg));
+    dmg = Math.max(3, Math.round(dmg));
 
     const hitX = this.monster.x;
     const hitY = this.monster.y;
 
     sound.playWideCurveSlash(true);
-    this.triggerSingleImpactFrame(hitX, hitY, sweepAngle, true);
 
     if (this.monster.inAir) {
       this.monster.vy = Math.min(this.monster.vy, -210);
@@ -894,44 +880,6 @@ export class GameEngine {
 
   public isFeverActive(): boolean {
     return this.feverRemaining > 0;
-  }
-
-  public triggerSingleImpactFrame(
-    x: number,
-    y: number,
-    angle: number,
-    heavy: boolean,
-    snapshot?: MonsterInstance
-  ): void {
-    if (this.state.impactFrames === false) return;
-    if (!heavy && (this.impactCooldown > 0 || this.activeImpactFrame?.heavy)) return;
-    this.impactCooldown = heavy ? 0.095 : 0.16;
-    this.activeImpactFrame = {
-      x,
-      y,
-      angle,
-      heavy,
-      elapsed: 0,
-      duration: heavy ? 0.068 : 0.036, // ~4 frames @60Hz (~8 @120Hz) for heavy sakuga, ~2-3 frames for normal
-      minFramesLeft: heavy ? 3 : 2,
-      monster: snapshot ? { ...snapshot } : { ...this.monster },
-    };
-  }
-
-  public getActiveImpactFrame(): ImpactFrameEvent | null {
-    return this.activeImpactFrame;
-  }
-
-  public stepRenderedImpactFrame(dt: number): void {
-    if (!this.activeImpactFrame) return;
-    this.activeImpactFrame.elapsed += Math.min(0.05, Math.max(0.008, dt));
-    this.activeImpactFrame.minFramesLeft = Math.max(0, this.activeImpactFrame.minFramesLeft - 1);
-    if (
-      this.activeImpactFrame.elapsed >= this.activeImpactFrame.duration &&
-      this.activeImpactFrame.minFramesLeft <= 0
-    ) {
-      this.activeImpactFrame = null;
-    }
   }
 
   public performClickSlash(
@@ -1018,7 +966,7 @@ export class GameEngine {
     }
 
     const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
-    const finisherMult = isFinisher ? 1.45 : 1.0;
+    const finisherMult = isFinisher ? 1.85 : 1.0;
 
     let dmg =
       this.getSlashDamage() * damageScale * this.getComboMultiplier() * feverMult * finisherMult;
@@ -1080,14 +1028,6 @@ export class GameEngine {
     const hitX = distToMonster > maxR ? this.monster.x + (dx / distToMonster) * maxR : arenaX;
     const hitY = distToMonster > maxR ? this.monster.y + (dy / distToMonster) * maxR : arenaY;
 
-    // Trigger exact 1-frame impact frame!
-    this.triggerSingleImpactFrame(
-      hitX,
-      hitY,
-      baseAngle,
-      hitWeakSpot || isFinisher || isCrit
-    );
-
     // Juggle pop on airborne Crits / Finishers, or speed up reactive dodge-hop!
     if (this.monster.inAir && (isFinisher || hitWeakSpot)) {
       this.monster.vy = Math.min(this.monster.vy, -190);
@@ -1141,12 +1081,14 @@ export class GameEngine {
     isCrit: boolean,
     isWeakSpot: boolean,
     slashAngle: number,
-    _showNumber = true,
+    isDirectSlash = true,
     isFinisher = false
   ): void {
     this.monster.hp = Math.max(0, this.monster.hp - amount);
-    this.monster.hitFlash = 1;
-    this.monster.hurtTimer = 0.22;
+    const flashDuration =
+      isWeakSpot || isFinisher || isCrit ? 0.12 : isDirectSlash ? 0.085 : 0.045;
+    this.monster.hitFlash = Math.max(this.monster.hitFlash, flashDuration);
+    this.monster.hurtTimer = 0.2;
     const push = isWeakSpot ? 18 : isFinisher ? 14 : isCrit ? 11 : 6;
     this.monster.recoilX = Math.cos(slashAngle) * push * 0.5 + (Math.random() - 0.5) * push;
     this.monster.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.4 - 3;
@@ -1183,7 +1125,7 @@ export class GameEngine {
     const my = this.monster.y;
     const burstGold = Math.max(2, Math.ceil(this.monster.goldReward * 0.35));
     sound.playArmorBreak();
-    this.triggerSingleImpactFrame(mx, my, -Math.PI * 0.25, true);
+    this.monster.hitFlash = Math.max(this.monster.hitFlash, 0.16);
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
     this.spawnDeathExplosion(mx, my, '#ffe44d', this.monster.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
@@ -1199,7 +1141,6 @@ export class GameEngine {
     }
 
     sound.playMonsterKill(slain.isBoss);
-    this.triggerSingleImpactFrame(killX, killY, killingSlashAngle, true, slain);
     this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 18 : 8);
 
     // Add split/dissolve ghost animation at exact kill coordinates!
@@ -1528,7 +1469,6 @@ export class GameEngine {
       const my = this.monster.y;
       const dmg = Math.round(this.getSlashDamage() * def.getEffectValue(st.level));
       sound.playHeavenlyCleave();
-      this.triggerSingleImpactFrame(mx, my, -Math.PI * 0.5, true);
       this.shakeIntensity = Math.max(this.shakeIntensity, 16);
 
       this.slashArcs.push({
@@ -1890,10 +1830,9 @@ export class GameEngine {
   public update(dt: number): void {
     const rawDt = Math.min(0.1, Math.max(0, dt));
 
-    // Cursor swing, swipe cooldown & trail always stay responsive even during hit-stop!
+    // Cursor swing, swipe cooldown & trail
     this.swipeCooldown = Math.max(0, this.swipeCooldown - rawDt);
     this.wideCurveCooldown = Math.max(0, this.wideCurveCooldown - rawDt);
-    this.impactCooldown = Math.max(0, this.impactCooldown - rawDt);
     if (this.swingProgress < 1) {
       const swingDuration = this.swingIsFinisher ? 0.15 : 0.1;
       this.swingProgress = Math.min(1, this.swingProgress + rawDt / swingDuration);
@@ -1929,11 +1868,6 @@ export class GameEngine {
       }
     } else if (this.feverCharge > 0 && this.comboCount === 0) {
       this.feverCharge = Math.max(0, this.feverCharge - rawDt * 8);
-    }
-
-    // Freeze world simulation during active sakuga impact frames!
-    if (this.activeImpactFrame) {
-      return;
     }
 
     const clampedDt = rawDt;
@@ -2063,7 +1997,7 @@ export class GameEngine {
     // 6. Monster dynamic jumping physics, recoil, hit flash, wounds & Weak Spot lifecycle!
     this.updateMonsterJumpPhysics(clampedDt);
     this.monster.spawnAnim = Math.min(1, this.monster.spawnAnim + clampedDt * 5.5);
-    this.monster.hitFlash = Math.max(0, this.monster.hitFlash - clampedDt * 7.5);
+    this.monster.hitFlash = Math.max(0, this.monster.hitFlash - clampedDt);
     this.monster.hurtTimer = Math.max(0, this.monster.hurtTimer - clampedDt);
     this.monster.recoilX *= Math.pow(0.001, clampedDt);
     this.monster.recoilY *= Math.pow(0.001, clampedDt);

@@ -238,9 +238,9 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     cooldown: 28,
     duration: 0,
     color: '#cbd5e1',
-    getEffectValue: (lvl) => 16 + (lvl - 1) * 9,
+    getEffectValue: (lvl) => 24 + (lvl - 1) * 12,
     getDescription: (lvl) =>
-      `Auto-calls a colossal sky-blade dealing ${16 + (Math.max(1, lvl) - 1) * 9}x Slash Damage.`,
+      `Auto-calls a colossal sky-blade dealing ${24 + (Math.max(1, lvl) - 1) * 12}x Slash Damage.`,
   },
   {
     id: 'phantom_flurry',

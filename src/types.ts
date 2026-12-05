@@ -283,6 +283,9 @@ export interface SaveData {
     bossesSlain: number;
   };
   muted: boolean;
+  sfxVolume: number;
+  themeMode: 'dark' | 'light';
+  crtScanlines: boolean;
   showSpiritSlashes: boolean;
   lastSavedAt: number;
 }

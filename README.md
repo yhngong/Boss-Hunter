@@ -1,27 +1,28 @@
-# Boss Hunter
+# Boss Hunter!
 
-A *Tap Titans*-inspired boss-slaying clicker RPG where **there is no little character on screen** — **your mouse cursor IS a little sword**, and you click to slash!
+A **16-bit pixel-art**, *Tap Titans*-inspired boss-slaying clicker RPG with a sculpted **3D glossy candy/jelly UI** — where **there is no little character on screen**, and **your mouse cursor IS a pixel sword** that you click to slash!
 
 ## Features
 
-- **Mouse Sword Cursor & Click-to-Slash**: Your cursor is an animated sword that swings through forehand & backhand crescent slash arcs whenever you click, leaving gleaming blade trails and cleaving slain bosses in half.
-- **Zero Humanoid Characters**: Pure 1-on-1 arena showdowns against 9 animated fantasy Monster & Boss archetypes (*Mossback Golems*, *Broodmother Arachne*, *Cinderjaw Wyverns*, *Dread Liches*, *Abyssal Krakens*, *Frost Giants*, *Clockwork Colossi*, *Astral Seraphim*, and rare 10× Gold *Treasure Mimics*).
-- **Precision Weak Spots**: Glowing target reticles appear directly on Boss bodies — aim your sword tip at a Weak Spot and click to shatter it for guaranteed multiplied Critical Damage + bonus Gold.
+- **16-Bit Pixel Art Arena & Sword Cursor**: True nearest-neighbor low-res pixel rendering (`imageSmoothingEnabled = false`) with dithered skies, animated `48×48` pixel Bosses, 8-bit hit flashes, split-in-two boss cleave animations, 5×7 bitmap damage numbers, and optional CRT scanlines.
+- **Mouse Sword Cursor & Click-to-Slash**: Move your mouse to aim your `24×24` pixel sword and click to whip through forehand/backhand pixel crescent slashes. Sweep dropped pixel Gold Coins to vacuum them up!
+- **Sculpted 3D Jelly UI**: Extruded multi-theme candy buttons (`.theme-green`, `.theme-cyan`, `.theme-gold`, `.theme-violet`, `.theme-berry`, `.theme-crimson`) with twin specular shine droplets, recessed dark/light wells, and full **Dark Slate** & **Light Cloud** theme switching.
+- **Precision Weak Spots**: Aim your sword tip onto pulsing Weak Spot crosshairs on Boss bodies for guaranteed multiplied Critical Damage + bonus Gold.
 - **Tap Titans Progression**:
-  - **Stages & Timed Boss Fights**: Battle through 7 shifting biomes, face 30-second timed Bosses (with `LEAVE BOSS` / `FIGHT BOSS` farming toggle), and conquer World Bosses every 5 stages for instant Boss Relics.
+  - **7 Biomes & 9 Pixel Boss Archetypes**: 30-second timed Boss fights (`LEAVE BOSS` / `FIGHT BOSS!`), rare 10× Gold *Treasure Mimics*, and Stage 5+ World Boss Relic drops.
   - **6 Active Blade Skills (`1`–`6`)**: *Heavenly Cleave*, *Phantom Flurry*, *Keen Edge*, *Golden Plunder*, *Crimson Overdrive*, and *Hunter's Mark*.
-  - **16 Autonomous Spirit Blades**: Forge enchanted spectral blades that passively slash bosses and feed `% of Total DPS` back into your Click Slash Damage via milestone perks.
-  - **12 Unlockable Sword Cursors**: Unlock and equip 12 distinct sword cursor designs in the Armory (*Dirk*, *Broadsword*, *Rapier*, *Crimson Katana*, *Frostbite Saber*, *Stormcaller Falchion*, *Volcanic Cleaver*, *Solaris Dawnblade*, *Nether Riftblade*, *Dragonspine*, and *Astral Godslayer*).
-  - **Hunt Ascension (Prestige) & 12 Ancient Artifacts**: Ascend to forge Boss Relics and summon permanent Artifacts.
+  - **16 Enchanted Spirit Blades**: Autonomous spectral blades that passively slash bosses (zero humanoid characters) and feed `% of Total DPS` into your Click Slash Damage.
+  - **12 Unlockable Pixel Sword Cursors** in the Armory + **Hunt Ascension (Prestige)** & **12 Ancient Artifacts**.
 
 ## Controls
 
 | Input | Action |
 | :--- | :--- |
-| **Move Mouse** | Aim your Little Sword & sweep dropped Gold Coins |
+| **Move Mouse** | Aim your Pixel Sword & vacuum dropped Gold Coins |
 | **Left / Right Click on Arena** | Swing sword to slash Bosses & Weak Spots |
 | `Space` | Slash at current sword position |
 | `1` – `6` | Trigger unlocked Active Blade Skills |
+| `M` | Toggle Sound Mute |
 
 ## Local Setup
 

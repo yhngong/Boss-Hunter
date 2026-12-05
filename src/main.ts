@@ -12,23 +12,30 @@ import {
 } from './data';
 import { GameEngine } from './engine';
 import { formatNumber, formatPercent, formatTime } from './format';
-import { drawSwordShape, GameRenderer } from './renderer';
+import { GameRenderer } from './renderer';
+import { getPixelUiIconUrl, getSwordPreviewDataUrl } from './sprites';
 import { BuyMode, SkillId, TabId } from './types';
 
 const engine = new GameEngine();
 
 const arenaCanvas = document.getElementById('arena-canvas') as HTMLCanvasElement;
 const cursorCanvas = document.getElementById('cursor-canvas') as HTMLCanvasElement;
+const scanlineOverlayEl = document.getElementById('scanline-overlay')!;
 const renderer = new GameRenderer(engine, arenaCanvas, cursorCanvas);
 
-// Cached HUD Elements
-const biomeLabelEl = document.getElementById('biome-label')!;
-const stagePrevEl = document.getElementById('stage-prev')!;
-const stageCurrEl = document.getElementById('stage-curr')!;
-const stageNextEl = document.getElementById('stage-next')!;
-const bossToggleBtn = document.getElementById('boss-toggle-btn') as HTMLButtonElement;
+// Top-left Rhythm jelly buttons
 const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
+const iconSoundOn = document.getElementById('icon-sound-on')!;
+const iconSoundOff = document.getElementById('icon-sound-off')!;
+const settingsBtn = document.getElementById('settings-btn') as HTMLButtonElement;
 const statsBtn = document.getElementById('stats-btn') as HTMLButtonElement;
+const homeBtn = document.getElementById('home-btn') as HTMLButtonElement;
+
+// Stage & Boss HUD
+const biomeLabelEl = document.getElementById('biome-label')!;
+const stageCurrEl = document.getElementById('stage-curr')!;
+const bossToggleBtn = document.getElementById('boss-toggle-btn') as HTMLButtonElement;
+const bossToggleLabelEl = document.getElementById('boss-toggle-label')!;
 
 const monsterNameEl = document.getElementById('monster-name')!;
 const monsterEpithetEl = document.getElementById('monster-epithet')!;
@@ -40,6 +47,7 @@ const bossTimerWrapEl = document.getElementById('boss-timer-wrap')!;
 const bossTimerFillEl = document.getElementById('boss-timer-fill')!;
 const bossTimerLabelEl = document.getElementById('boss-timer-label')!;
 
+// Skill Dock & Forge Shell
 const skillDockEl = document.getElementById('skill-dock')!;
 const goldValueEl = document.getElementById('gold-value')!;
 const relicValueEl = document.getElementById('relic-value')!;
@@ -49,15 +57,72 @@ const critChanceValueEl = document.getElementById('crit-chance-value')!;
 
 const buyModeBarEl = document.getElementById('buy-mode-bar')!;
 const upgradeListEl = document.getElementById('upgrade-list')!;
+
+// Home & Modals
+const homeScreenEl = document.getElementById('home-screen')!;
+const homeRecordTagEl = document.getElementById('home-record-tag')!;
+const btnSettingsHome = document.getElementById('btn-settings-home')!;
+const btnStartHunt = document.getElementById('btn-start-hunt')!;
 const modalBackdropEl = document.getElementById('modal-backdrop')!;
 const modalCardEl = document.getElementById('modal-card')!;
+
+// Hydrate static pixel UI icons
+(document.getElementById('top-trophy-icon') as HTMLImageElement).src = getPixelUiIconUrl('trophy');
+(document.getElementById('gold-pixel-icon') as HTMLImageElement).src = getPixelUiIconUrl('coin');
+(document.getElementById('relic-pixel-icon') as HTMLImageElement).src = getPixelUiIconUrl('relic');
+(document.getElementById('tab-icon-blade') as HTMLImageElement).src = getPixelUiIconUrl('blade');
+(document.getElementById('tab-icon-spirits') as HTMLImageElement).src = getPixelUiIconUrl('spirits');
+(document.getElementById('tab-icon-armory') as HTMLImageElement).src = getPixelUiIconUrl('armory');
+(document.getElementById('tab-icon-relics') as HTMLImageElement).src = getPixelUiIconUrl('trophy');
+
+const SKILL_CANDY_THEMES: Record<SkillId, string> = {
+  heavenly_cleave: 'theme-cyan',
+  phantom_flurry: 'theme-violet',
+  keen_edge: 'theme-green',
+  golden_plunder: 'theme-gold',
+  berserker_blade: 'theme-crimson',
+  weakpoint_radar: 'theme-berry',
+};
 
 let activeTab: TabId = 'blade';
 let buyMode: BuyMode = 1;
 let resetConfirmArmed = false;
 
+function applyThemeAndScanlines(): void {
+  document.documentElement.dataset.theme = engine.state.themeMode || 'dark';
+  scanlineOverlayEl.classList.toggle('hidden', !engine.state.crtScanlines);
+}
+applyThemeAndScanlines();
+
+// Show Rhythm-style Home Screen on brand-new launch!
+if (engine.state.stats.totalSlashes === 0) {
+  openHomeScreen();
+}
+
+function openHomeScreen(): void {
+  homeRecordTagEl.textContent = `Best: Stage ${engine.state.highestStage}`;
+  homeScreenEl.classList.remove('hidden');
+}
+
+function closeHomeScreen(): void {
+  homeScreenEl.classList.add('hidden');
+}
+
+btnStartHunt.addEventListener('click', () => {
+  engine.triggerCursorSwing(true);
+  closeHomeScreen();
+});
+
+btnSettingsHome.addEventListener('click', () => {
+  openSettingsModal();
+});
+
+homeBtn.addEventListener('click', () => {
+  openHomeScreen();
+});
+
 // ============================================================================
-// POINTER / MOUSE SWORD INPUT & KEYBOARD SHORTCUTS
+// POINTER / PIXEL SWORD INPUT & KEYBOARD SHORTCUTS
 // ============================================================================
 
 window.addEventListener(
@@ -70,23 +135,22 @@ window.addEventListener(
 
 window.addEventListener('pointerdown', (e) => {
   engine.updateCursor(e.clientX, e.clientY);
+  const target = e.target as HTMLElement | null;
+  if (target && target !== arenaCanvas) {
+    engine.triggerCursorSwing(false);
+  }
 });
 
 arenaCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 arenaCanvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 && e.button !== 2) return;
+  if (!homeScreenEl.classList.contains('hidden') || !modalBackdropEl.classList.contains('hidden')) {
+    return;
+  }
   e.preventDefault();
-  const rect = arenaCanvas.getBoundingClientRect();
-  const ax = e.clientX - rect.left;
-  const ay = e.clientY - rect.top;
   engine.updateCursor(e.clientX, e.clientY);
-  engine.performClickSlash(ax, ay);
-});
-
-// Subtle cursor flick even when clicking UI buttons outside the arena!
-document.querySelector('.panel-section')?.addEventListener('pointerdown', () => {
-  engine.triggerCursorSwing(false);
+  engine.performClickSlash(e.clientX, e.clientY);
 });
 
 window.addEventListener('keydown', (e) => {
@@ -95,20 +159,26 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (!homeScreenEl.classList.contains('hidden')) {
+    if (e.code === 'Space' || e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault();
+      closeHomeScreen();
+    }
+    return;
+  }
+
+  if (e.key === 'm' || e.key === 'M') {
+    toggleMute();
+    return;
+  }
+
   if (e.code === 'Space') {
     e.preventDefault();
-    const rect = arenaCanvas.getBoundingClientRect();
     let ax = engine.arena.monsterX + (Math.random() - 0.5) * 40;
     let ay = engine.arena.monsterY + (Math.random() - 0.5) * 40;
-    if (
-      engine.cursorVisible &&
-      engine.cursorX >= rect.left &&
-      engine.cursorX <= rect.right &&
-      engine.cursorY >= rect.top &&
-      engine.cursorY <= rect.bottom
-    ) {
-      ax = engine.cursorX - rect.left;
-      ay = engine.cursorY - rect.top;
+    if (engine.cursorVisible && engine.cursorX < engine.arena.width) {
+      ax = engine.cursorX;
+      ay = engine.cursorY;
     }
     engine.performClickSlash(ax, ay);
     return;
@@ -117,7 +187,7 @@ window.addEventListener('keydown', (e) => {
   const skillByKey = ACTIVE_SKILLS.find((s) => s.hotkey === e.key);
   if (skillByKey) {
     if (engine.activateSkill(skillByKey.id)) {
-      rebuildUpgradeList();
+      updateSkillDock();
     }
   }
 });
@@ -126,7 +196,7 @@ window.addEventListener('resize', () => renderer.resize());
 window.addEventListener('beforeunload', () => engine.saveState());
 
 // ============================================================================
-// TOP BUTTONS, TABS & BUY MULTIPLIER CONTROLS
+// TOP CONTROLS, CANDY TABS & MULTIPLIER CHIPS
 // ============================================================================
 
 bossToggleBtn.addEventListener('click', () => {
@@ -138,74 +208,97 @@ bossToggleBtn.addEventListener('click', () => {
 });
 
 function syncMuteButton(): void {
-  muteBtn.textContent = engine.state.muted ? '🔇' : '🔊';
+  const muted = engine.state.muted;
+  iconSoundOn.classList.toggle('hidden', muted);
+  iconSoundOff.classList.toggle('hidden', !muted);
+  muteBtn.classList.toggle('theme-green', !muted);
+  muteBtn.classList.toggle('theme-berry', muted);
 }
 syncMuteButton();
 
-muteBtn.addEventListener('click', () => {
+function toggleMute(): void {
   engine.state.muted = !engine.state.muted;
   sound.setMuted(engine.state.muted);
   syncMuteButton();
   engine.saveState();
-});
+}
 
-statsBtn.addEventListener('click', () => openStatsModal());
+muteBtn.addEventListener('click', toggleMute);
+settingsBtn.addEventListener('click', openSettingsModal);
+statsBtn.addEventListener('click', openStatsModal);
+
 modalBackdropEl.addEventListener('click', (e) => {
   if (e.target === modalBackdropEl) closeModal();
 });
 
-document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
+document.querySelectorAll<HTMLButtonElement>('.candy-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.tab as TabId;
     if (!tab || tab === activeTab) return;
     activeTab = tab;
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
+
+    document.querySelectorAll<HTMLButtonElement>('.candy-tab').forEach((b) => {
+      const col = b.dataset.themeCol || 'theme-cyan';
+      const isSelected = b === btn;
+      b.classList.toggle('active', isSelected);
+      b.classList.remove(col, 'theme-slate');
+      b.classList.add(isSelected ? col : 'theme-slate');
+    });
+
     buyModeBarEl.classList.toggle('hidden', activeTab === 'armory' || activeTab === 'relics');
     rebuildUpgradeList();
   });
 });
 
-document.querySelectorAll<HTMLButtonElement>('.mult-btn').forEach((btn) => {
+document.querySelectorAll<HTMLButtonElement>('.mult-chip').forEach((btn) => {
   btn.addEventListener('click', () => {
     const raw = btn.dataset.mult;
     buyMode = raw === 'max' ? 'max' : (Number(raw) as 1 | 10 | 100);
-    document.querySelectorAll('.mult-btn').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
+    document.querySelectorAll<HTMLButtonElement>('.mult-chip').forEach((b) => {
+      const sel = b === btn;
+      b.classList.toggle('active', sel);
+      b.classList.toggle('theme-gold', sel);
+      b.classList.toggle('theme-slate', !sel);
+    });
     refreshLiveUpgradeValues();
   });
 });
 
 // ============================================================================
-// PERSISTENT SKILL DOCK
+// PERSISTENT 6-SKILL RHYTHM KEYCAP TRAY
 // ============================================================================
 
 const skillSlotEls = new Map<
   SkillId,
-  { btn: HTMLButtonElement; status: HTMLSpanElement }
+  { btn: HTMLButtonElement; status: HTMLSpanElement; theme: string }
 >();
 
 function initSkillDock(): void {
   skillDockEl.innerHTML = '';
   for (const sk of ACTIVE_SKILLS) {
+    const theme = SKILL_CANDY_THEMES[sk.id];
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'skill-slot locked';
+    btn.className = 'jelly-btn skill-slot theme-slate';
     btn.title = `${sk.name} [${sk.hotkey}]`;
 
+    const shine = document.createElement('span');
+    shine.className = 'shine-dots mini';
+
     const hk = document.createElement('span');
-    hk.className = 'skill-hotkey';
+    hk.className = 'skill-hotkey-cap';
     hk.textContent = sk.hotkey;
 
-    const icon = document.createElement('span');
-    icon.className = 'skill-icon';
-    icon.textContent = sk.icon;
+    const iconImg = document.createElement('img');
+    iconImg.className = 'pixel-icon-sm';
+    iconImg.src = getPixelUiIconUrl(sk.id);
+    iconImg.alt = '';
 
     const status = document.createElement('span');
-    status.className = 'skill-status';
-    status.textContent = `Lv.${sk.unlockSwordLevel}`;
+    status.className = 'skill-status-tag';
+    status.textContent = `LV.${sk.unlockSwordLevel}`;
 
-    btn.append(hk, icon, status);
+    btn.append(shine, hk, iconImg, status);
     btn.addEventListener('click', () => {
       if (engine.activateSkill(sk.id)) {
         updateSkillDock();
@@ -213,7 +306,7 @@ function initSkillDock(): void {
     });
 
     skillDockEl.appendChild(btn);
-    skillSlotEls.set(sk.id, { btn, status });
+    skillSlotEls.set(sk.id, { btn, status, theme });
   }
 }
 
@@ -223,30 +316,71 @@ function updateSkillDock(): void {
     if (!refs) continue;
     const st = engine.state.skills[sk.id];
 
-    refs.btn.classList.remove('locked', 'ready', 'active-buff');
+    refs.btn.classList.remove(refs.theme, 'theme-slate', 'active-buff');
     if (st.level <= 0) {
-      refs.btn.classList.add('locked');
+      refs.btn.classList.add('theme-slate');
+      refs.btn.disabled = true;
       refs.status.textContent =
-        engine.state.swordLevel >= sk.unlockSwordLevel ? 'Unlock' : `Lv.${sk.unlockSwordLevel}`;
+        engine.state.swordLevel >= sk.unlockSwordLevel ? 'BUY' : `L.${sk.unlockSwordLevel}`;
     } else if (st.activeRemaining > 0) {
-      refs.btn.classList.add('active-buff');
-      refs.status.textContent = `${Math.ceil(st.activeRemaining)}s`;
+      refs.btn.classList.add(refs.theme, 'active-buff');
+      refs.btn.disabled = false;
+      refs.status.textContent = `${Math.ceil(st.activeRemaining)}S`;
     } else if (st.cooldownRemaining > 0) {
+      refs.btn.classList.add('theme-slate');
+      refs.btn.disabled = true;
       refs.status.textContent = formatTime(st.cooldownRemaining);
     } else {
-      refs.btn.classList.add('ready');
+      refs.btn.classList.add(refs.theme);
+      refs.btn.disabled = false;
       refs.status.textContent = 'READY';
     }
   }
 }
 
 // ============================================================================
-// PERSISTENT UPGRADE CARDS (ZERO DOM DESTRUCTION MID-CLICK!)
+// PERSISTENT UPGRADE CARDS WITH 3D JELLY BUTTONS
 // ============================================================================
 
 type DynamicUpdater = () => void;
 let liveCardUpdaters: DynamicUpdater[] = [];
 let lastRenderedVisibleSpiritCount = -1;
+
+function makeJellyBuyButton(): {
+  btn: HTMLButtonElement;
+  top: HTMLSpanElement;
+  cost: HTMLSpanElement;
+} {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'jelly-btn buy-jelly-btn theme-green';
+
+  const shine = document.createElement('span');
+  shine.className = 'shine-dots mini';
+
+  const top = document.createElement('span');
+  top.className = 'btn-top';
+
+  const cost = document.createElement('span');
+  cost.className = 'btn-cost';
+
+  btn.append(shine, top, cost);
+  return { btn, top, cost };
+}
+
+function setJellyButtonTheme(btn: HTMLButtonElement, activeTheme: string, enabled: boolean): void {
+  btn.classList.remove(
+    'theme-green',
+    'theme-cyan',
+    'theme-gold',
+    'theme-berry',
+    'theme-violet',
+    'theme-crimson',
+    'theme-slate'
+  );
+  btn.classList.add(enabled ? activeTheme : 'theme-slate');
+  btn.disabled = !enabled;
+}
 
 function getVisibleSpiritsCount(): number {
   let highestOwnedIdx = -1;
@@ -255,7 +389,6 @@ function getVisibleSpiritsCount(): number {
       highestOwnedIdx = i;
     }
   }
-  // Always show unlocked spirits + next 2 upcoming spirits (minimum 4)
   return Math.min(SPIRIT_BLADES.length, Math.max(4, highestOwnedIdx + 3));
 }
 
@@ -284,10 +417,9 @@ function buildBladeTab(): void {
   const left = document.createElement('div');
   left.className = 'card-left';
 
-  const preview = document.createElement('canvas');
-  preview.className = 'sword-preview-canvas';
-  preview.width = 96;
-  preview.height = 96;
+  const preview = document.createElement('img');
+  preview.className = 'sword-pixel-preview';
+  preview.alt = '';
 
   const info = document.createElement('div');
   info.className = 'card-info';
@@ -304,15 +436,7 @@ function buildBladeTab(): void {
   info.append(titleRow, subEl);
   left.append(preview, info);
 
-  const buyBtn = document.createElement('button');
-  buyBtn.type = 'button';
-  buyBtn.className = 'buy-btn';
-  const btnTop = document.createElement('span');
-  btnTop.className = 'btn-top';
-  const btnCost = document.createElement('span');
-  btnCost.className = 'btn-cost';
-  buyBtn.append(btnTop, btnCost);
-
+  const { btn: buyBtn, top: btnTop, cost: btnCost } = makeJellyBuyButton();
   buyBtn.addEventListener('click', () => {
     if (engine.upgradeSword(buyMode)) {
       rebuildUpgradeList();
@@ -322,36 +446,31 @@ function buildBladeTab(): void {
   swordCard.append(left, buyBtn);
   upgradeListEl.appendChild(swordCard);
 
-  const pCtx = preview.getContext('2d')!;
   let renderedSkinId = '';
-
   liveCardUpdaters.push(() => {
     const skin = engine.getEquippedSwordSkin();
     if (renderedSkinId !== skin.id) {
       renderedSkinId = skin.id;
-      pCtx.clearRect(0, 0, 96, 96);
-      pCtx.save();
-      pCtx.translate(48, 50);
-      drawSwordShape(pCtx, skin, 1.38, true);
-      pCtx.restore();
+      preview.src = getSwordPreviewDataUrl(skin);
     }
 
     const mastery = getNextSwordMasteryInfo(engine.state.swordLevel);
     const curMult = getSwordMasteryMultiplier(engine.state.swordLevel);
     titleEl.textContent = skin.name;
-    lvlEl.textContent = `Lv. ${engine.state.swordLevel}`;
-    subEl.textContent = `Slash: ${formatNumber(engine.getSlashDamage())} · Mastery ×${formatNumber(curMult)} (Next ×${mastery.mult} at Lv.${mastery.nextLevel})`;
+    lvlEl.textContent = `LV.${engine.state.swordLevel}`;
+    subEl.textContent = `Slash ${formatNumber(engine.getSlashDamage())} · Mastery ×${formatNumber(curMult)} (×${mastery.mult} @ Lv.${mastery.nextLevel})`;
 
     const quote = engine.getSwordBulkBuyQuote(buyMode);
+    const canAfford = engine.state.gold >= quote.cost;
     btnTop.textContent = `LVL +${quote.count}`;
     btnCost.textContent = `${formatNumber(quote.cost)} G`;
-    buyBtn.disabled = engine.state.gold < quote.cost;
+    setJellyButtonTheme(buyBtn, 'theme-green', canAfford);
   });
 
-  // 2. Active Hunter Skills Heading & Cards
+  // 2. Active Blade Skills
   const heading = document.createElement('div');
   heading.className = 'section-heading';
-  heading.textContent = 'Active Blade Skills (Hotkeys 1–6)';
+  heading.textContent = 'ACTIVE BLADE SKILLS (KEYS 1-6)';
   upgradeListEl.appendChild(heading);
 
   for (const sk of ACTIVE_SKILLS) {
@@ -363,12 +482,14 @@ function buildBladeTab(): void {
 
     const badge = document.createElement('div');
     badge.className = 'card-badge';
-    badge.style.borderColor = sk.color + '66';
-    badge.textContent = sk.icon;
+    const iconImg = document.createElement('img');
+    iconImg.className = 'pixel-icon-md';
+    iconImg.src = getPixelUiIconUrl(sk.id);
+    iconImg.alt = '';
+    badge.appendChild(iconImg);
 
     const sInfo = document.createElement('div');
     sInfo.className = 'card-info';
-
     const sTitleRow = document.createElement('div');
     sTitleRow.className = 'card-title-row';
     const sTitle = document.createElement('span');
@@ -383,15 +504,7 @@ function buildBladeTab(): void {
     sInfo.append(sTitleRow, sSub);
     sLeft.append(badge, sInfo);
 
-    const sBtn = document.createElement('button');
-    sBtn.type = 'button';
-    sBtn.className = 'buy-btn';
-    const sBtnTop = document.createElement('span');
-    sBtnTop.className = 'btn-top';
-    const sBtnCost = document.createElement('span');
-    sBtnCost.className = 'btn-cost';
-    sBtn.append(sBtnTop, sBtnCost);
-
+    const { btn: sBtn, top: sBtnTop, cost: sBtnCost } = makeJellyBuyButton();
     sBtn.addEventListener('click', () => {
       if (engine.buyOrUpgradeSkill(sk.id)) {
         refreshLiveUpgradeValues();
@@ -407,17 +520,18 @@ function buildBladeTab(): void {
       const unlockedBySword = engine.state.swordLevel >= sk.unlockSwordLevel;
       const cost = engine.getSkillUpgradeCost(sk);
 
-      sLvl.textContent = st.level > 0 ? `Rank ${st.level}` : `Req. Sword Lv.${sk.unlockSwordLevel}`;
-      sSub.textContent = `${sk.getDescription(Math.max(1, st.level))} (CD: ${engine.getSkillCooldownSeconds(sk)}s)`;
+      sLvl.textContent = st.level > 0 ? `RANK ${st.level}` : `REQ LV.${sk.unlockSwordLevel}`;
+      sSub.textContent = `${sk.getDescription(Math.max(1, st.level))} (${engine.getSkillCooldownSeconds(sk)}s CD)`;
 
       if (!unlockedBySword) {
         sBtnTop.textContent = 'LOCKED';
-        sBtnCost.textContent = `Lv.${sk.unlockSwordLevel}`;
-        sBtn.disabled = true;
+        sBtnCost.textContent = `LV.${sk.unlockSwordLevel}`;
+        setJellyButtonTheme(sBtn, 'theme-slate', false);
       } else {
+        const can = engine.state.gold >= cost;
         sBtnTop.textContent = st.level === 0 ? 'UNLOCK' : 'RANK +1';
         sBtnCost.textContent = `${formatNumber(cost)} G`;
-        sBtn.disabled = engine.state.gold < cost;
+        setJellyButtonTheme(sBtn, SKILL_CANDY_THEMES[sk.id], can);
       }
     });
   }
@@ -426,7 +540,7 @@ function buildBladeTab(): void {
 function buildSpiritsTab(): void {
   const note = document.createElement('div');
   note.className = 'section-heading';
-  note.textContent = 'Autonomous Enchanted Spirit Blades (Passive Slashes)';
+  note.textContent = 'ENCHANTED SPIRIT BLADES (PASSIVE AUTO-SLASH)';
   upgradeListEl.appendChild(note);
 
   const visibleCount = getVisibleSpiritsCount();
@@ -442,13 +556,12 @@ function buildSpiritsTab(): void {
 
     const badge = document.createElement('div');
     badge.className = 'card-badge';
-    badge.style.borderColor = sp.accentColor + '77';
+    badge.style.borderColor = sp.accentColor;
     badge.style.color = sp.accentColor;
     badge.textContent = sp.runeSymbol;
 
     const info = document.createElement('div');
     info.className = 'card-info';
-
     const titleRow = document.createElement('div');
     titleRow.className = 'card-title-row';
     const titleEl = document.createElement('span');
@@ -461,7 +574,6 @@ function buildSpiritsTab(): void {
     const subEl = document.createElement('div');
     subEl.className = 'card-sub';
 
-    // Milestone Perk Chips
     const perkRow = document.createElement('div');
     perkRow.className = 'perk-row';
     const perkBtns: HTMLButtonElement[] = [];
@@ -483,15 +595,7 @@ function buildSpiritsTab(): void {
     info.append(titleRow, subEl, perkRow);
     left.append(badge, info);
 
-    const buyBtn = document.createElement('button');
-    buyBtn.type = 'button';
-    buyBtn.className = 'buy-btn';
-    const btnTop = document.createElement('span');
-    btnTop.className = 'btn-top';
-    const btnCost = document.createElement('span');
-    btnCost.className = 'btn-cost';
-    buyBtn.append(btnTop, btnCost);
-
+    const { btn: buyBtn, top: btnTop, cost: btnCost } = makeJellyBuyButton();
     buyBtn.addEventListener('click', () => {
       if (engine.upgradeSpirit(sp.id, buyMode)) {
         if (getVisibleSpiritsCount() !== lastRenderedVisibleSpiritCount) {
@@ -508,7 +612,7 @@ function buildSpiritsTab(): void {
     liveCardUpdaters.push(() => {
       const curLvl = engine.state.spiritLevels[sp.id] ?? 0;
       const dps = engine.getSingleSpiritDps(sp);
-      lvlEl.textContent = curLvl > 0 ? `Lv. ${curLvl}` : 'Unforged';
+      lvlEl.textContent = curLvl > 0 ? `LV.${curLvl}` : 'NEW';
       subEl.textContent =
         curLvl > 0
           ? `${sp.title} · ${formatNumber(dps, 1)} DPS`
@@ -524,22 +628,23 @@ function buildSpiritsTab(): void {
         pBtn.classList.remove('owned', 'buyable');
         if (isOwned) {
           pBtn.classList.add('owned');
-          pBtn.textContent = `✓ Lv.${perk.unlockLevel}`;
+          pBtn.textContent = `✓ L.${perk.unlockLevel}`;
           pBtn.disabled = true;
         } else if (canUnlock) {
           pBtn.classList.add('buyable');
-          pBtn.textContent = `${perk.label} (${formatNumber(pCost)} G)`;
+          pBtn.textContent = `${perk.label} (${formatNumber(pCost)}G)`;
           pBtn.disabled = engine.state.gold < pCost;
         } else {
-          pBtn.textContent = `Lv.${perk.unlockLevel}`;
+          pBtn.textContent = `L.${perk.unlockLevel}`;
           pBtn.disabled = true;
         }
       });
 
       const quote = engine.getSpiritBulkBuyQuote(sp, buyMode);
+      const can = engine.state.gold >= quote.cost;
       btnTop.textContent = curLvl === 0 && quote.count === 1 ? 'FORGE' : `LVL +${quote.count}`;
       btnCost.textContent = `${formatNumber(quote.cost)} G`;
-      buyBtn.disabled = engine.state.gold < quote.cost;
+      setJellyButtonTheme(buyBtn, 'theme-violet', can);
     });
   }
 }
@@ -547,7 +652,7 @@ function buildSpiritsTab(): void {
 function buildArmoryTab(): void {
   const note = document.createElement('div');
   note.className = 'section-heading';
-  note.textContent = 'Mouse Sword Cursors (All Unlocked Bonuses Stack!)';
+  note.textContent = '12 PIXEL SWORD CURSORS (ALL UNLOCKED BONUSES STACK!)';
   upgradeListEl.appendChild(note);
 
   for (const skin of SWORD_SKINS) {
@@ -557,15 +662,10 @@ function buildArmoryTab(): void {
     const left = document.createElement('div');
     left.className = 'card-left';
 
-    const preview = document.createElement('canvas');
-    preview.className = 'sword-preview-canvas';
-    preview.width = 96;
-    preview.height = 96;
-    const pCtx = preview.getContext('2d')!;
-    pCtx.save();
-    pCtx.translate(48, 50);
-    drawSwordShape(pCtx, skin, 1.35, true);
-    pCtx.restore();
+    const preview = document.createElement('img');
+    preview.className = 'sword-pixel-preview';
+    preview.src = getSwordPreviewDataUrl(skin);
+    preview.alt = skin.name;
 
     const info = document.createElement('div');
     info.className = 'card-info';
@@ -584,15 +684,7 @@ function buildArmoryTab(): void {
     info.append(titleRow, subEl);
     left.append(preview, info);
 
-    const actionBtn = document.createElement('button');
-    actionBtn.type = 'button';
-    actionBtn.className = 'buy-btn equip-btn';
-    const btnTop = document.createElement('span');
-    btnTop.className = 'btn-top';
-    const btnSub = document.createElement('span');
-    btnSub.className = 'btn-cost';
-    actionBtn.append(btnTop, btnSub);
-
+    const { btn: actionBtn, top: btnTop, cost: btnSub } = makeJellyBuyButton();
     actionBtn.addEventListener('click', () => {
       if (engine.equipSwordSkin(skin.id)) {
         refreshLiveUpgradeValues();
@@ -606,33 +698,35 @@ function buildArmoryTab(): void {
       const unlocked = engine.state.unlockedSwordIds.includes(skin.id);
       const equipped = engine.state.equippedSwordId === skin.id;
 
-      preview.style.opacity = unlocked ? '1' : '0.35';
+      preview.style.opacity = unlocked ? '1' : '0.32';
       subEl.textContent = unlocked
         ? skin.subtitle
         : `Unlock at Sword Lv.${skin.unlockSwordLevel} or Stage ${skin.unlockStage}`;
 
-      actionBtn.classList.remove('equip-btn', 'equipped-btn');
       if (!unlocked) {
-        actionBtn.disabled = true;
         btnTop.textContent = 'LOCKED';
-        btnSub.textContent = `Stage ${skin.unlockStage}`;
+        btnSub.textContent = `STG ${skin.unlockStage}`;
+        setJellyButtonTheme(actionBtn, 'theme-slate', false);
       } else if (equipped) {
-        actionBtn.classList.add('equipped-btn');
-        actionBtn.disabled = true;
         btnTop.textContent = 'EQUIPPED';
-        btnSub.textContent = '✓ Active';
+        btnSub.textContent = 'ACTIVE';
+        setJellyButtonTheme(actionBtn, 'theme-green', true);
+        actionBtn.disabled = true;
+        actionBtn.style.opacity = '1';
+        actionBtn.style.filter = 'none';
       } else {
-        actionBtn.classList.add('equip-btn');
-        actionBtn.disabled = false;
+        actionBtn.style.opacity = '';
+        actionBtn.style.filter = '';
         btnTop.textContent = 'EQUIP';
-        btnSub.textContent = 'Use Cursor';
+        btnSub.textContent = 'CURSOR';
+        setJellyButtonTheme(actionBtn, 'theme-cyan', true);
       }
     });
   }
 }
 
 function buildRelicsTab(): void {
-  // 1. Hunt Ascension (Prestige) Card
+  // 1. Hunt Ascension Card
   const prestigeCard = document.createElement('div');
   prestigeCard.className = 'upgrade-card highlight-card';
 
@@ -640,7 +734,11 @@ function buildRelicsTab(): void {
   pLeft.className = 'card-left';
   const pBadge = document.createElement('div');
   pBadge.className = 'card-badge';
-  pBadge.textContent = '🌌';
+  const pIcon = document.createElement('img');
+  pIcon.className = 'pixel-icon-md';
+  pIcon.src = getPixelUiIconUrl('relic');
+  pIcon.alt = '';
+  pBadge.appendChild(pIcon);
 
   const pInfo = document.createElement('div');
   pInfo.className = 'card-info';
@@ -652,15 +750,7 @@ function buildRelicsTab(): void {
   pInfo.append(pTitle, pSub);
   pLeft.append(pBadge, pInfo);
 
-  const pBtn = document.createElement('button');
-  pBtn.type = 'button';
-  pBtn.className = 'buy-btn relic-btn';
-  const pBtnTop = document.createElement('span');
-  pBtnTop.className = 'btn-top';
-  const pBtnVal = document.createElement('span');
-  pBtnVal.className = 'btn-cost';
-  pBtn.append(pBtnTop, pBtnVal);
-
+  const { btn: pBtn, top: pBtnTop, cost: pBtnVal } = makeJellyBuyButton();
   pBtn.addEventListener('click', () => {
     if (!engine.canPrestige()) return;
     openPrestigeModal();
@@ -673,14 +763,14 @@ function buildRelicsTab(): void {
     const can = engine.canPrestige();
     const pending = engine.getPendingPrestigeRelics();
     pSub.textContent = can
-      ? `Reset stage & gold to claim +${formatNumber(pending)} Boss Relics! Swords & Artifacts stay forever.`
+      ? `Reset stage & gold to forge +${formatNumber(pending)} Boss Relics! Swords & Artifacts stay.`
       : 'Reach Sword Lv. 80 or Stage 10 to unlock Hunt Ascension.';
-    pBtn.disabled = !can;
-    pBtnTop.textContent = can ? 'ASCEND' : 'LOCKED';
-    pBtnVal.textContent = can ? `+${formatNumber(pending)} 🔮` : 'Stage 10';
+    pBtnTop.textContent = can ? 'ASCEND!' : 'LOCKED';
+    pBtnVal.textContent = can ? `+${formatNumber(pending)} REL` : 'STG 10';
+    setJellyButtonTheme(pBtn, 'theme-berry', can);
   });
 
-  // 2. Summon New Artifact Card
+  // 2. Summon Artifact Card
   const unowned = engine.getUnownedArtifacts();
   if (unowned.length > 0) {
     const sumCard = document.createElement('div');
@@ -690,29 +780,25 @@ function buildRelicsTab(): void {
     sLeft.className = 'card-left';
     const sBadge = document.createElement('div');
     sBadge.className = 'card-badge';
-    sBadge.textContent = '🏺';
+    const sIcon = document.createElement('img');
+    sIcon.className = 'pixel-icon-md';
+    sIcon.src = getPixelUiIconUrl('trophy');
+    sIcon.alt = '';
+    sBadge.appendChild(sIcon);
 
     const sInfo = document.createElement('div');
     sInfo.className = 'card-info';
     const sTitle = document.createElement('div');
     sTitle.className = 'card-title';
-    sTitle.textContent = `Summon Ancient Artifact (${engine.getOwnedArtifactCount()}/${ARTIFACTS.length})`;
+    sTitle.textContent = `Summon Artifact (${engine.getOwnedArtifactCount()}/${ARTIFACTS.length})`;
     const sSub = document.createElement('div');
     sSub.className = 'card-sub';
-    sSub.textContent = `All Artifacts also grant permanent +All Damage %!`;
+    sSub.textContent = 'Every Artifact also grants permanent +All Damage %!';
     sInfo.append(sTitle, sSub);
     sLeft.append(sBadge, sInfo);
 
-    const sBtn = document.createElement('button');
-    sBtn.type = 'button';
-    sBtn.className = 'buy-btn relic-btn';
-    const sBtnTop = document.createElement('span');
-    sBtnTop.className = 'btn-top';
+    const { btn: sBtn, top: sBtnTop, cost: sBtnCost } = makeJellyBuyButton();
     sBtnTop.textContent = 'SUMMON';
-    const sBtnCost = document.createElement('span');
-    sBtnCost.className = 'btn-cost';
-    sBtn.append(sBtnTop, sBtnCost);
-
     sBtn.addEventListener('click', () => {
       if (engine.summonArtifact()) {
         rebuildUpgradeList();
@@ -724,24 +810,25 @@ function buildRelicsTab(): void {
 
     liveCardUpdaters.push(() => {
       const cost = engine.getNextArtifactSummonCost();
-      sBtnCost.textContent = `🔮 ${formatNumber(cost)}`;
-      sBtn.disabled = engine.state.relics < cost;
+      const can = engine.state.relics >= cost;
+      sBtnCost.textContent = `${formatNumber(cost)} REL`;
+      setJellyButtonTheme(sBtn, 'theme-gold', can);
     });
   }
 
-  // 3. Owned Artifacts List
+  // 3. Owned Artifacts
   const heading = document.createElement('div');
   heading.className = 'section-heading';
-  heading.textContent = `Discovered Artifacts (+${Math.round(engine.getArtifactAllDamageBonus() * 100)}% All Damage)`;
+  heading.textContent = `ANCIENT ARTIFACTS (+${Math.round(engine.getArtifactAllDamageBonus() * 100)}% ALL DMG)`;
   upgradeListEl.appendChild(heading);
 
   const ownedList = ARTIFACTS.filter((a) => (engine.state.artifacts[a.id] ?? 0) > 0);
   if (ownedList.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'card-sub';
-    empty.style.padding = '8px 4px';
+    empty.style.padding = '8px 6px';
     empty.textContent =
-      'Slay Stage 5+ World Bosses or Ascend at Stage 10 to earn your first Boss Relics!';
+      'Slay Stage 5+ World Bosses or Ascend at Stage 10 to claim your first Boss Relics!';
     upgradeListEl.appendChild(empty);
     return;
   }
@@ -754,7 +841,7 @@ function buildRelicsTab(): void {
     left.className = 'card-left';
     const badge = document.createElement('div');
     badge.className = 'card-badge';
-    badge.style.borderColor = art.color + '66';
+    badge.style.borderColor = art.color;
     badge.textContent = art.icon;
 
     const info = document.createElement('div');
@@ -773,18 +860,10 @@ function buildRelicsTab(): void {
     info.append(titleRow, subEl);
     left.append(badge, info);
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'buy-btn relic-btn';
-    const btnTop = document.createElement('span');
-    btnTop.className = 'btn-top';
-    const btnCost = document.createElement('span');
-    btnCost.className = 'btn-cost';
-    btn.append(btnTop, btnCost);
-
+    const { btn, top: btnTop, cost: btnCost } = makeJellyBuyButton();
     btn.addEventListener('click', () => {
       if (engine.upgradeArtifact(art.id)) {
-        heading.textContent = `Discovered Artifacts (+${Math.round(engine.getArtifactAllDamageBonus() * 100)}% All Damage)`;
+        heading.textContent = `ANCIENT ARTIFACTS (+${Math.round(engine.getArtifactAllDamageBonus() * 100)}% ALL DMG)`;
         refreshLiveUpgradeValues();
       }
     });
@@ -795,18 +874,19 @@ function buildRelicsTab(): void {
     liveCardUpdaters.push(() => {
       const lvl = engine.state.artifacts[art.id] ?? 0;
       const isMax = art.maxLevel > 0 && lvl >= art.maxLevel;
-      lvlEl.textContent = isMax ? `Lv.${lvl} (MAX)` : `Lv.${lvl}`;
+      lvlEl.textContent = isMax ? `LV.${lvl} MAX` : `LV.${lvl}`;
       subEl.textContent = `${art.formatEffect(lvl)} · +${Math.round(lvl * art.allDamagePerLevel * 100)}% All DMG`;
 
       if (isMax) {
         btnTop.textContent = 'MAXED';
         btnCost.textContent = '—';
-        btn.disabled = true;
+        setJellyButtonTheme(btn, 'theme-slate', false);
       } else {
         const nextCost = art.costFormula(lvl + 1);
+        const can = engine.state.relics >= nextCost;
         btnTop.textContent = 'LVL +1';
-        btnCost.textContent = `🔮 ${formatNumber(nextCost)}`;
-        btn.disabled = engine.state.relics < nextCost;
+        btnCost.textContent = `${formatNumber(nextCost)} REL`;
+        setJellyButtonTheme(btn, 'theme-violet', can);
       }
     });
   }
@@ -819,7 +899,7 @@ function refreshLiveUpgradeValues(): void {
 }
 
 // ============================================================================
-// MODALS (PRESTIGE CONFIRM, STATS/OPTIONS & OFFLINE REPORT)
+// RHYTHM-STYLE SETTINGS, STATS, PRESTIGE & OFFLINE MODALS
 // ============================================================================
 
 function closeModal(): void {
@@ -827,28 +907,206 @@ function closeModal(): void {
   resetConfirmArmed = false;
 }
 
+const X_ICON_SVG = `
+  <span class="shine-dots mini"></span>
+  <svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
+    <path d="M20 20L44 44M44 20L20 44" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+  </svg>
+`;
+
+function openSettingsModal(): void {
+  const pct = Math.round((engine.state.sfxVolume ?? 0.8) * 100);
+  const isDark = (engine.state.themeMode || 'dark') === 'dark';
+
+  modalCardEl.innerHTML = `
+    <div class="modal-head-row">
+      <div>
+        <span class="pill-tag">CUSTOMIZE</span>
+        <h2 class="bubble-heading">Settings</h2>
+      </div>
+      <button type="button" class="jelly-btn jelly-sm-icon theme-berry" id="modal-close-x" aria-label="Close">
+        ${X_ICON_SVG}
+      </button>
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-row">
+        <span class="settings-label">UI Theme</span>
+        <div class="toggle-duo">
+          <button type="button" id="theme-dark-btn" class="jelly-pill-sm ${isDark ? 'theme-green' : 'theme-slate'}">
+            Dark Slate
+          </button>
+          <button type="button" id="theme-light-btn" class="jelly-pill-sm ${!isDark ? 'theme-cyan' : 'theme-slate'}">
+            Light Cloud
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-row">
+        <span class="settings-label">CRT Pixel Scanlines</span>
+        <button type="button" id="scanline-toggle-btn" class="jelly-pill-sm ${engine.state.crtScanlines ? 'theme-green' : 'theme-slate'}">
+          ${engine.state.crtScanlines ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-row">
+        <span class="settings-label">Spirit Slash VFX</span>
+        <button type="button" id="spirit-vfx-btn" class="jelly-pill-sm ${engine.state.showSpiritSlashes ? 'theme-violet' : 'theme-slate'}">
+          ${engine.state.showSpiritSlashes ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-row">
+        <span class="settings-label">SFX Volume</span>
+        <span id="vol-badge" class="pill-tag">${pct}%</span>
+      </div>
+      <input id="vol-slider" class="jelly-slider" type="range" min="0" max="100" step="5" value="${pct}" />
+    </div>
+
+    <div class="modal-footer-row">
+      <button type="button" class="jelly-pill-sm theme-crimson" id="hard-reset-btn">Reset Save</button>
+      <button type="button" class="jelly-btn theme-green" id="settings-done-btn" style="height:48px;padding:0 28px;border-radius:18px;">
+        <span class="shine-dots mini"></span>
+        <span class="btn-label" style="font-size:22px;">Done</span>
+      </button>
+    </div>
+  `;
+
+  modalBackdropEl.classList.remove('hidden');
+
+  document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
+  document.getElementById('settings-done-btn')?.addEventListener('click', closeModal);
+
+  document.getElementById('theme-dark-btn')?.addEventListener('click', () => {
+    engine.state.themeMode = 'dark';
+    applyThemeAndScanlines();
+    engine.saveState();
+    openSettingsModal();
+  });
+
+  document.getElementById('theme-light-btn')?.addEventListener('click', () => {
+    engine.state.themeMode = 'light';
+    applyThemeAndScanlines();
+    engine.saveState();
+    openSettingsModal();
+  });
+
+  document.getElementById('scanline-toggle-btn')?.addEventListener('click', () => {
+    engine.state.crtScanlines = !engine.state.crtScanlines;
+    applyThemeAndScanlines();
+    engine.saveState();
+    openSettingsModal();
+  });
+
+  document.getElementById('spirit-vfx-btn')?.addEventListener('click', () => {
+    engine.state.showSpiritSlashes = !engine.state.showSpiritSlashes;
+    engine.saveState();
+    openSettingsModal();
+  });
+
+  const volSlider = document.getElementById('vol-slider') as HTMLInputElement;
+  const volBadge = document.getElementById('vol-badge')!;
+  volSlider.addEventListener('input', () => {
+    const v = Number(volSlider.value) / 100;
+    engine.state.sfxVolume = v;
+    sound.setVolume(v);
+    volBadge.textContent = `${volSlider.value}%`;
+    engine.saveState();
+  });
+
+  const resetBtn = document.getElementById('hard-reset-btn')!;
+  resetBtn.addEventListener('click', () => {
+    if (!resetConfirmArmed) {
+      resetConfirmArmed = true;
+      resetBtn.textContent = 'Confirm Wipe?';
+      return;
+    }
+    engine.hardReset();
+    applyThemeAndScanlines();
+    syncMuteButton();
+    closeModal();
+    rebuildUpgradeList();
+    updateSkillDock();
+  });
+}
+
+function openStatsModal(): void {
+  const s = engine.state.stats;
+  modalCardEl.innerHTML = `
+    <div class="modal-head-row">
+      <div>
+        <span class="pill-tag">HUNTER LEDGER</span>
+        <h2 class="bubble-heading">Records</h2>
+      </div>
+      <button type="button" class="jelly-btn jelly-sm-icon theme-berry" id="modal-close-x" aria-label="Close">
+        ${X_ICON_SVG}
+      </button>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stats-item"><span>Highest Stage</span><strong>STAGE ${engine.state.highestStage}</strong></div>
+      <div class="stats-item"><span>Total Sword Slashes</span><strong>${formatNumber(s.totalSlashes)}</strong></div>
+      <div class="stats-item"><span>Critical Slashes</span><strong>${formatNumber(s.totalCrits)}</strong></div>
+      <div class="stats-item"><span>Weak Spots Shattered</span><strong>${formatNumber(s.weakSpotsHit)}</strong></div>
+      <div class="stats-item"><span>Monsters Slain</span><strong>${formatNumber(s.monstersSlain)}</strong></div>
+      <div class="stats-item"><span>Bosses Slain</span><strong>${formatNumber(s.bossesSlain)}</strong></div>
+      <div class="stats-item"><span>Hunt Ascensions</span><strong>${engine.state.prestiges}</strong></div>
+      <div class="stats-item"><span>Crit Multiplier</span><strong>×${engine.getCritMultiplier().toFixed(2)}</strong></div>
+    </div>
+
+    <div class="modal-footer-row" style="justify-content:flex-end;">
+      <button type="button" class="jelly-btn theme-green" id="stats-ok-btn" style="height:46px;padding:0 26px;border-radius:17px;">
+        <span class="shine-dots mini"></span>
+        <span class="btn-label" style="font-size:21px;">Nice!</span>
+      </button>
+    </div>
+  `;
+  modalBackdropEl.classList.remove('hidden');
+  document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
+  document.getElementById('stats-ok-btn')?.addEventListener('click', closeModal);
+}
+
 function openPrestigeModal(): void {
   const pending = engine.getPendingPrestigeRelics();
   modalCardEl.innerHTML = `
-    <h2>🌌 Ascend the Hunt?</h2>
-    <p class="card-sub" style="font-size:0.84rem;">
-      Ascending resets your current Stage, Gold, Sword Level, and Spirit Blades in exchange for
-      <strong style="color:#c084fc;">+${formatNumber(pending)} Boss Relics</strong>.
-    </p>
-    <p class="card-sub" style="font-size:0.8rem;margin-top:8px;">
-      ✓ All <b>Unlocked Sword Cursors</b> &amp; their bonuses are kept forever.<br/>
-      ✓ All <b>Ancient Artifacts</b> &amp; Boss Relics are kept forever.
-    </p>
-    <div class="modal-actions">
-      <button type="button" class="secondary-btn" id="cancel-prestige-btn">Keep Hunting</button>
-      <button type="button" class="buy-btn relic-btn" id="confirm-prestige-btn" style="min-width:150px;">
-        <span class="btn-top">ASCEND NOW</span>
-        <span class="btn-cost">+${formatNumber(pending)} 🔮</span>
+    <div class="modal-head-row">
+      <div>
+        <span class="pill-tag">PRESTIGE</span>
+        <h2 class="bubble-heading">Ascend Hunt?</h2>
+      </div>
+      <button type="button" class="jelly-btn jelly-sm-icon theme-berry" id="modal-close-x" aria-label="Close">
+        ${X_ICON_SVG}
+      </button>
+    </div>
+
+    <div class="settings-box">
+      <p class="card-sub" style="font-size:13.5px;">
+        Reset your Stage, Gold, Sword Level, and Spirit Blades to claim
+        <strong style="color:#c77dff;">+${formatNumber(pending)} Boss Relics</strong>!
+      </p>
+      <p class="card-sub" style="margin-top:8px;">
+        ✓ All <b>Unlocked Pixel Sword Cursors</b> stay forever.<br/>
+        ✓ All <b>Ancient Artifacts</b> &amp; Relics stay forever.
+      </p>
+    </div>
+
+    <div class="modal-footer-row">
+      <button type="button" class="jelly-pill-sm theme-slate" id="cancel-prestige-btn">Keep Hunting</button>
+      <button type="button" class="jelly-btn theme-berry" id="confirm-prestige-btn" style="height:50px;padding:0 24px;border-radius:18px;">
+        <span class="shine-dots mini"></span>
+        <span class="btn-label" style="font-size:21px;">Ascend (+${formatNumber(pending)})</span>
       </button>
     </div>
   `;
   modalBackdropEl.classList.remove('hidden');
 
+  document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
   document.getElementById('cancel-prestige-btn')?.addEventListener('click', closeModal);
   document.getElementById('confirm-prestige-btn')?.addEventListener('click', () => {
     engine.prestige();
@@ -858,72 +1116,31 @@ function openPrestigeModal(): void {
   });
 }
 
-function openStatsModal(): void {
-  resetConfirmArmed = false;
-  const s = engine.state.stats;
-  modalCardEl.innerHTML = `
-    <h2>📊 Hunter Ledger &amp; Options</h2>
-    <div class="stats-grid">
-      <div class="stats-item"><span>Highest Stage</span><strong>Stage ${engine.state.highestStage}</strong></div>
-      <div class="stats-item"><span>Total Sword Slashes</span><strong>${formatNumber(s.totalSlashes)}</strong></div>
-      <div class="stats-item"><span>Critical Slashes</span><strong>${formatNumber(s.totalCrits)}</strong></div>
-      <div class="stats-item"><span>Weak Spots Shattered</span><strong>${formatNumber(s.weakSpotsHit)}</strong></div>
-      <div class="stats-item"><span>Monsters Slain</span><strong>${formatNumber(s.monstersSlain)}</strong></div>
-      <div class="stats-item"><span>Bosses Slain</span><strong>${formatNumber(s.bossesSlain)}</strong></div>
-      <div class="stats-item"><span>Hunt Ascensions</span><strong>${engine.state.prestiges}</strong></div>
-      <div class="stats-item"><span>Crit Multiplier</span><strong>×${engine.getCritMultiplier().toFixed(2)}</strong></div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-      <button type="button" class="secondary-btn" id="toggle-spirit-vfx-btn">
-        Spirit Slash VFX: ${engine.state.showSpiritSlashes ? 'ON' : 'OFF'}
-      </button>
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="danger-btn" id="hard-reset-btn">Reset Save</button>
-      <button type="button" class="secondary-btn" id="close-stats-btn">Close</button>
-    </div>
-  `;
-  modalBackdropEl.classList.remove('hidden');
-
-  const vfxBtn = document.getElementById('toggle-spirit-vfx-btn')!;
-  vfxBtn.addEventListener('click', () => {
-    engine.state.showSpiritSlashes = !engine.state.showSpiritSlashes;
-    vfxBtn.textContent = `Spirit Slash VFX: ${engine.state.showSpiritSlashes ? 'ON' : 'OFF'}`;
-    engine.saveState();
-  });
-
-  const resetBtn = document.getElementById('hard-reset-btn')!;
-  resetBtn.addEventListener('click', () => {
-    if (!resetConfirmArmed) {
-      resetConfirmArmed = true;
-      resetBtn.textContent = 'Click Again to Wipe Save';
-      return;
-    }
-    engine.hardReset();
-    syncMuteButton();
-    closeModal();
-    rebuildUpgradeList();
-    updateSkillDock();
-  });
-
-  document.getElementById('close-stats-btn')?.addEventListener('click', closeModal);
-}
-
 function checkOfflineModal(): void {
   if (!engine.offlineReport) return;
   const rep = engine.offlineReport;
   engine.offlineReport = null;
 
   modalCardEl.innerHTML = `
-    <h2>✨ Welcome Back, Boss Hunter!</h2>
-    <p class="card-sub" style="font-size:0.86rem;">
-      While you were away for <b>${formatTime(rep.seconds)}</b>, your Enchanted Spirit Blades kept slashing monsters and gathered:
-    </p>
-    <div style="margin:16px 0;padding:12px;border-radius:12px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.4);text-align:center;">
-      <div style="font-size:1.35rem;font-weight:900;color:#fbbf24;">🪙 +${formatNumber(rep.gold)} Gold</div>
+    <div class="modal-head-row">
+      <div>
+        <span class="pill-tag">IDLE LOOT</span>
+        <h2 class="bubble-heading">Welcome Back!</h2>
+      </div>
     </div>
-    <div class="modal-actions" style="justify-content:flex-end;">
-      <button type="button" class="buy-btn" id="claim-offline-btn"><span class="btn-cost">CLAIM BOUNTY</span></button>
+    <div class="settings-box" style="text-align:center;">
+      <p class="card-sub" style="font-size:13.5px;">
+        While away for <b>${formatTime(rep.seconds)}</b>, your Spirit Blades cleaved monsters for:
+      </p>
+      <div style="margin-top:10px;font-family:'Silkscreen',monospace;font-size:20px;color:#ffe44d;">
+        +${formatNumber(rep.gold)} GOLD
+      </div>
+    </div>
+    <div class="modal-footer-row" style="justify-content:center;">
+      <button type="button" class="jelly-btn theme-green" id="claim-offline-btn" style="height:50px;padding:0 30px;border-radius:18px;">
+        <span class="shine-dots mini"></span>
+        <span class="btn-label" style="font-size:22px;">Claim!</span>
+      </button>
     </div>
   `;
   modalBackdropEl.classList.remove('hidden');
@@ -940,38 +1157,37 @@ function updateFastHud(): void {
   const biome = getBiomeForStage(stage);
 
   biomeLabelEl.textContent = biome.name;
-  stagePrevEl.textContent = stage > 1 ? String(stage - 1) : '—';
   stageCurrEl.textContent = `STAGE ${stage}`;
-  stageNextEl.textContent = String(stage + 1);
 
   monsterNameEl.textContent = m.name;
   monsterEpithetEl.textContent = m.epithet;
 
   const waves = engine.getWavesPerStage();
   if (m.isBoss) {
-    waveBadgeEl.textContent = m.isMajorBoss ? '★ WORLD BOSS' : '⚔️ BOSS';
+    waveBadgeEl.textContent = m.isMajorBoss ? 'WORLD BOSS' : 'BOSS';
     waveBadgeEl.classList.add('boss-mode');
     hpBarOuterEl.classList.add('boss-hp');
 
     bossTimerWrapEl.classList.remove('hidden');
     const ratio = Math.max(0, Math.min(1, engine.bossTimer / engine.bossTimerMax));
     bossTimerFillEl.style.width = `${ratio * 100}%`;
-    bossTimerLabelEl.textContent = `${engine.bossTimer.toFixed(1)}s`;
+    bossTimerLabelEl.textContent = `${engine.bossTimer.toFixed(1)}S`;
 
-    bossToggleBtn.classList.remove('hidden');
-    bossToggleBtn.classList.add('leave-mode');
-    bossToggleBtn.textContent = '↩ LEAVE BOSS';
+    bossToggleBtn.classList.remove('hidden', 'theme-crimson');
+    bossToggleBtn.classList.add('theme-slate');
+    bossToggleLabelEl.textContent = 'LEAVE BOSS';
   } else {
     waveBadgeEl.textContent = m.isMimic
-      ? '🧰 MIMIC!'
+      ? 'MIMIC!'
       : `${Math.min(waves, engine.state.waveInStage)} / ${waves}`;
     waveBadgeEl.classList.remove('boss-mode');
     hpBarOuterEl.classList.remove('boss-hp');
     bossTimerWrapEl.classList.add('hidden');
 
     if (engine.state.farmingMode) {
-      bossToggleBtn.classList.remove('hidden', 'leave-mode');
-      bossToggleBtn.textContent = '⚔️ FIGHT BOSS';
+      bossToggleBtn.classList.remove('hidden', 'theme-slate');
+      bossToggleBtn.classList.add('theme-crimson');
+      bossToggleLabelEl.textContent = 'FIGHT BOSS!';
     } else {
       bossToggleBtn.classList.add('hidden');
     }

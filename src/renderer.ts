@@ -1,235 +1,93 @@
 import { getBiomeForStage } from './data';
 import { GameEngine } from './engine';
-import { MonsterInstance, SlashArc, SwordSkinDef } from './types';
+import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
+import { MonsterInstance, SlashArc } from './types';
 
-/**
- * Draws any of the 12 handcrafted Sword Skins centered with its TIP at (0, 0)
- * and the blade extending down-right along +Y (in local space before rotation),
- * or centered for Armory preview cards when `centered = true`.
- */
-export function drawSwordShape(
+const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
+const OUTLINE = '#141020';
+
+// Crisp 5x7 Pixel Bitmap Font for 100% authentic 8-bit damage numbers & banners!
+const TINY_FONT: Record<string, readonly string[]> = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['01110', '10000', '11110', '10001', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00001', '01110'],
+  '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
+  ',': ['00000', '00000', '00000', '00000', '00110', '00010', '00100'],
+  '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
+  '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01111', '10000', '10000', '10011', '10001', '10001', '01111'],
+  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'],
+  J: ['00001', '00001', '00001', '00001', '10001', '10001', '01110'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
+};
+
+function drawPixelBitmapText(
   ctx: CanvasRenderingContext2D,
-  skin: SwordSkinDef,
-  scale = 1,
-  centered = false
+  rawText: string,
+  cx: number,
+  cy: number,
+  color: string,
+  scale = 1
 ): void {
-  ctx.save();
-  ctx.scale(scale, scale);
+  const text = rawText.toUpperCase();
+  const charW = 6 * scale;
+  const totalW = text.length * charW - scale;
+  const startX = Math.round(cx - totalW / 2);
+  const startY = Math.round(cy - (7 * scale) / 2);
 
-  // In local coords: Tip is at (0, 0), Hilt is around (0, 52)
-  if (centered) {
-    ctx.rotate(-Math.PI * 0.25);
-    ctx.translate(0, -28);
-  }
-
-  // Outer aura glow
-  ctx.shadowColor = skin.slashGlow;
-  ctx.shadowBlur = 10;
-
-  const bladeGrad = ctx.createLinearGradient(-8, 4, 8, 40);
-  bladeGrad.addColorStop(0, skin.edgeHighlight);
-  bladeGrad.addColorStop(0.45, skin.bladePrimary);
-  bladeGrad.addColorStop(1, skin.bladeSecondary);
-
-  ctx.fillStyle = bladeGrad;
-  ctx.strokeStyle = skin.edgeHighlight;
-  ctx.lineWidth = 1.25;
-  ctx.lineJoin = 'round';
-
-  // 1. BLADE SILHOUETTE BY SHAPE
-  ctx.beginPath();
-  switch (skin.shape) {
-    case 'rapier': {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(2.6, 38);
-      ctx.lineTo(-2.6, 38);
-      ctx.closePath();
-      break;
-    }
-    case 'katana': {
-      // Gently curved single-edged katana
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(5.8, 18, 3.6, 39);
-      ctx.lineTo(-2.2, 39);
-      ctx.quadraticCurveTo(0.2, 18, 0, 0);
-      ctx.closePath();
-      break;
-    }
-    case 'scimitar': {
-      ctx.moveTo(-2, 0);
-      ctx.quadraticCurveTo(10.5, 15, 4.2, 38);
-      ctx.lineTo(-3.2, 38);
-      ctx.quadraticCurveTo(1.5, 18, -2, 0);
-      ctx.closePath();
-      break;
-    }
-    case 'falchion': {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(7.5, 11);
-      ctx.lineTo(4.8, 38);
-      ctx.lineTo(-3.8, 38);
-      ctx.lineTo(-3.2, 10);
-      ctx.closePath();
-      break;
-    }
-    case 'greatsword': {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(7.8, 9);
-      ctx.lineTo(6.8, 38);
-      ctx.lineTo(-6.8, 38);
-      ctx.lineTo(-7.8, 9);
-      ctx.closePath();
-      break;
-    }
-    case 'crystal': {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(6.5, 12);
-      ctx.lineTo(4.2, 24);
-      ctx.lineTo(6.2, 38);
-      ctx.lineTo(-6.2, 38);
-      ctx.lineTo(-4.2, 24);
-      ctx.lineTo(-6.5, 12);
-      ctx.closePath();
-      break;
-    }
-    case 'sunblade': {
-      // Flamberge wavy solar blade
-      ctx.moveTo(0, 0);
-      ctx.lineTo(5.5, 9);
-      ctx.lineTo(3.5, 16);
-      ctx.lineTo(6.2, 23);
-      ctx.lineTo(3.8, 30);
-      ctx.lineTo(5.8, 38);
-      ctx.lineTo(-5.8, 38);
-      ctx.lineTo(-3.8, 30);
-      ctx.lineTo(-6.2, 23);
-      ctx.lineTo(-3.5, 16);
-      ctx.lineTo(-5.5, 9);
-      ctx.closePath();
-      break;
-    }
-    case 'voidreaver': {
-      // Split twin-fang rift blade
-      ctx.moveTo(-2.8, 1);
-      ctx.lineTo(0, 11);
-      ctx.lineTo(2.8, 1);
-      ctx.lineTo(6.8, 14);
-      ctx.lineTo(5.0, 38);
-      ctx.lineTo(-5.0, 38);
-      ctx.lineTo(-6.8, 14);
-      ctx.closePath();
-      break;
-    }
-    case 'dragonbone': {
-      // Serrated dragon-tooth edge
-      ctx.moveTo(0, 0);
-      ctx.lineTo(6.5, 10);
-      ctx.lineTo(3.5, 14);
-      ctx.lineTo(7.2, 21);
-      ctx.lineTo(3.8, 25);
-      ctx.lineTo(7.0, 32);
-      ctx.lineTo(4.8, 38);
-      ctx.lineTo(-5.2, 38);
-      ctx.lineTo(-4.2, 10);
-      ctx.closePath();
-      break;
-    }
-    case 'excalibur': {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(6.4, 10);
-      ctx.lineTo(5.2, 34);
-      ctx.lineTo(7.6, 38);
-      ctx.lineTo(-7.6, 38);
-      ctx.lineTo(-5.2, 34);
-      ctx.lineTo(-6.4, 10);
-      ctx.closePath();
-      break;
-    }
-    case 'dirk': {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(4.5, 11);
-      ctx.lineTo(3.8, 35);
-      ctx.lineTo(-3.8, 35);
-      ctx.lineTo(-4.5, 11);
-      ctx.closePath();
-      break;
-    }
-    case 'knight':
-    default: {
-      ctx.moveTo(0, 0);
-      ctx.lineTo(5.4, 9);
-      ctx.lineTo(4.6, 38);
-      ctx.lineTo(-4.6, 38);
-      ctx.lineTo(-5.4, 9);
-      ctx.closePath();
-      break;
+  // 1px dark pixel outline pass, then foreground pass
+  for (let pass = 0; pass < 2; pass++) {
+    ctx.fillStyle = pass === 0 ? OUTLINE : color;
+    for (let i = 0; i < text.length; i++) {
+      const glyph = TINY_FONT[text[i]] ?? TINY_FONT[' '];
+      const gx = startX + i * charW;
+      for (let row = 0; row < 7; row++) {
+        const line = glyph[row];
+        for (let col = 0; col < 5; col++) {
+          if (line[col] !== '1') continue;
+          const px = gx + col * scale;
+          const py = startY + row * scale;
+          if (pass === 0) {
+            ctx.fillRect(px - 1, py, scale + 2, scale);
+            ctx.fillRect(px, py - 1, scale, scale + 2);
+          } else {
+            ctx.fillRect(px, py, scale, scale);
+          }
+        }
+      }
     }
   }
-  ctx.fill();
-  ctx.stroke();
-
-  // Center fuller / ridge line
-  ctx.shadowBlur = 0;
-  ctx.beginPath();
-  ctx.moveTo(0, 4);
-  ctx.lineTo(0, skin.shape === 'dirk' ? 32 : 35);
-  ctx.strokeStyle = skin.edgeHighlight;
-  ctx.globalAlpha = 0.75;
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  const guardY = skin.shape === 'dirk' ? 35 : 38;
-
-  // 2. CROSSGUARD
-  ctx.fillStyle = skin.guardColor;
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  if (skin.shape === 'katana') {
-    // Round tsuba guard
-    ctx.ellipse(0.5, guardY, 7.5, 2.8, 0, 0, Math.PI * 2);
-  } else if (skin.shape === 'rapier') {
-    // Swept basket-cup guard
-    ctx.arc(0, guardY + 2, 7.5, Math.PI, 0, false);
-    ctx.closePath();
-  } else if (skin.shape === 'excalibur' || skin.shape === 'sunblade') {
-    // Winged royal guard
-    ctx.moveTo(-13, guardY - 3);
-    ctx.lineTo(0, guardY - 0.5);
-    ctx.lineTo(13, guardY - 3);
-    ctx.lineTo(10, guardY + 3.5);
-    ctx.lineTo(0, guardY + 4.5);
-    ctx.lineTo(-10, guardY + 3.5);
-    ctx.closePath();
-  } else {
-    ctx.roundRect(-10.5, guardY - 2, 21, 4.8, 2);
-  }
-  ctx.fill();
-  ctx.stroke();
-
-  // Guard center gem
-  ctx.fillStyle = skin.slashColor;
-  ctx.beginPath();
-  ctx.arc(0, guardY + 0.5, 2.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 3. GRIP & POMMEL
-  ctx.fillStyle = skin.gripColor;
-  ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(-2.6, guardY + 2.5, 5.2, 11, 1.5);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = skin.guardColor;
-  ctx.beginPath();
-  ctx.arc(0, guardY + 15, 3.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
 }
 
 export class GameRenderer {
@@ -238,8 +96,8 @@ export class GameRenderer {
   private arenaCtx: CanvasRenderingContext2D;
   private cursorCanvas: HTMLCanvasElement;
   private cursorCtx: CanvasRenderingContext2D;
-  private dpr = 1;
   private clock = 0;
+  private stars: Array<{ x: number; y: number; phase: number; big: boolean }> = [];
 
   constructor(
     engine: GameEngine,
@@ -251,1220 +109,603 @@ export class GameRenderer {
     this.cursorCanvas = cursorCanvas;
     this.arenaCtx = arenaCanvas.getContext('2d')!;
     this.cursorCtx = cursorCanvas.getContext('2d')!;
+    this.seedStars();
     this.resize();
   }
 
+  private seedStars(): void {
+    this.stars = [];
+    for (let i = 0; i < 42; i++) {
+      this.stars.push({
+        x: Math.random(),
+        y: Math.random() * 0.62,
+        phase: Math.random() * Math.PI * 2,
+        big: i % 6 === 0,
+      });
+    }
+  }
+
   public resize(): void {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
 
-    // Arena canvas fills its parent stage container
-    const rect = this.arenaCanvas.parentElement?.getBoundingClientRect();
-    const aw = Math.max(320, Math.floor(rect?.width || window.innerWidth));
-    const ah = Math.max(260, Math.floor(rect?.height || window.innerHeight * 0.54));
+    // Fullscreen backdrop canvas, with battle stage centered in the open arena area!
+    const isDesktopSplit = vw > 980;
+    const stageWidth = isDesktopSplit ? vw - 456 : vw;
+    const stageHeight = isDesktopSplit ? vh : Math.floor(vh * 0.5);
 
-    this.arenaCanvas.width = Math.floor(aw * this.dpr);
-    this.arenaCanvas.height = Math.floor(ah * this.dpr);
+    this.arenaCanvas.width = Math.max(120, Math.floor(vw / PIXEL_SCALE));
+    this.arenaCanvas.height = Math.max(100, Math.floor(vh / PIXEL_SCALE));
+    this.arenaCtx.imageSmoothingEnabled = false;
 
-    const groundY = Math.floor(ah * 0.79);
-    const monsterRadius = Math.max(82, Math.min(168, Math.floor(Math.min(aw * 0.24, ah * 0.29))));
+    const groundY = Math.floor(stageHeight * 0.77);
+    const monsterRadius = Math.max(
+      76,
+      Math.min(156, Math.floor(Math.min(stageWidth * 0.23, stageHeight * 0.28)))
+    );
+
     this.engine.arena = {
-      width: aw,
-      height: ah,
-      monsterX: Math.floor(aw * 0.5),
-      monsterY: Math.floor(groundY - monsterRadius * 0.8),
+      width: stageWidth,
+      height: stageHeight,
+      monsterX: Math.floor(stageWidth * 0.5),
+      monsterY: Math.floor(groundY - monsterRadius * 0.78),
       monsterRadius,
       groundY,
     };
+
     if (!this.engine.cursorVisible) {
-      const rect = this.arenaCanvas.getBoundingClientRect();
-      this.engine.cursorX = rect.left + aw * 0.57;
-      this.engine.cursorY = rect.top + groundY - monsterRadius * 0.72;
+      this.engine.cursorX = Math.floor(stageWidth * 0.57);
+      this.engine.cursorY = Math.floor(groundY - monsterRadius * 0.68);
       this.engine.cursorVisible = true;
     }
 
-    // Full-viewport zero-latency sword cursor canvas
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    this.cursorCanvas.width = Math.floor(vw * this.dpr);
-    this.cursorCanvas.height = Math.floor(vh * this.dpr);
+    this.cursorCanvas.width = Math.max(120, Math.floor(vw / PIXEL_SCALE));
+    this.cursorCanvas.height = Math.max(100, Math.floor(vh / PIXEL_SCALE));
+    this.cursorCtx.imageSmoothingEnabled = false;
   }
 
   public render(dt: number): void {
     this.clock += dt;
-    this.renderArena();
-    this.renderSwordCursor();
+    this.renderPixelArena();
+    this.renderPixelSwordCursor();
   }
 
   // =========================================================================
-  // ARENA RENDERING (BIOME, BOSSES, SLASH ARCS, COINS, NUMBERS)
+  // 16-BIT PIXEL ARENA RENDERER
   // =========================================================================
 
-  private renderArena(): void {
+  private renderPixelArena(): void {
     const ctx = this.arenaCtx;
-    const { width, height, monsterX, monsterY, monsterRadius, groundY } = this.engine.arena;
+    ctx.imageSmoothingEnabled = false;
+
+    const pw = this.arenaCanvas.width;
+    const ph = this.arenaCanvas.height;
+    const groundPy = Math.floor(this.engine.arena.groundY / PIXEL_SCALE);
+    const mx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
+    const my = Math.round(this.engine.arena.monsterY / PIXEL_SCALE);
+    const mr = Math.round(this.engine.arena.monsterRadius / PIXEL_SCALE);
+
     const biome = getBiomeForStage(this.engine.state.stage);
 
     ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-
-    // Screen shake offset
-    if (this.engine.shakeIntensity > 0.2) {
-      const s = this.engine.shakeIntensity;
-      ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+    if (this.engine.shakeIntensity > 0.4) {
+      const s = Math.ceil(this.engine.shakeIntensity / PIXEL_SCALE);
+      ctx.translate(
+        Math.round((Math.random() - 0.5) * s * 2),
+        Math.round((Math.random() - 0.5) * s * 2)
+      );
     }
 
-    // 1. Sky Gradient
-    const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-    sky.addColorStop(0, biome.skyTop);
-    sky.addColorStop(0.55, biome.skyMid);
-    sky.addColorStop(1, biome.skyBottom);
-    ctx.fillStyle = sky;
-    ctx.fillRect(-20, -20, width + 40, groundY + 25);
+    // 1. Stepped 16-bit Pixel Sky Bands + Ordered Checkerboard Dither Seams!
+    const band1H = Math.floor(groundPy * 0.36);
+    const band2H = Math.floor(groundPy * 0.7);
+    ctx.fillStyle = biome.skyTop;
+    ctx.fillRect(-6, -6, pw + 12, band1H + 8);
+    this.drawDitherSeam(ctx, pw, band1H - 3, 6, biome.skyMid);
 
-    // Subtle atmospheric moon / rift orb behind monster
-    const orbGrad = ctx.createRadialGradient(
-      monsterX,
-      groundY * 0.44,
-      10,
-      monsterX,
-      groundY * 0.44,
-      monsterRadius * 2.3
-    );
-    orbGrad.addColorStop(0, biome.fogColor.replace(/0\.\d+/, '0.28'));
-    orbGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = orbGrad;
-    ctx.fillRect(0, 0, width, groundY);
+    ctx.fillStyle = biome.skyMid;
+    ctx.fillRect(-6, band1H + 3, pw + 12, band2H - band1H);
+    this.drawDitherSeam(ctx, pw, band2H - 3, 6, biome.skyBottom);
 
-    // Distant jagged mountains / citadel silhouettes
-    this.drawDistantSilhouettes(ctx, width, groundY, biome.groundBottom, biome.skyMid);
+    ctx.fillStyle = biome.skyBottom;
+    ctx.fillRect(-6, band2H + 3, pw + 12, groundPy - band2H + 4);
 
-    // Ambient floating spores / embers
+    // Twinkling pixel stars
+    for (const st of this.stars) {
+      const sx = Math.floor(st.x * pw);
+      const sy = Math.floor(st.y * groundPy);
+      const blink = Math.sin(this.clock * 2.5 + st.phase);
+      if (blink < -0.25) continue;
+      ctx.fillStyle = blink > 0.55 ? '#FFFFFF' : biome.particleColor;
+      ctx.fillRect(sx, sy, 1, 1);
+      if (st.big && blink > 0.3) {
+        ctx.fillRect(sx - 1, sy, 3, 1);
+        ctx.fillRect(sx, sy - 1, 1, 3);
+      }
+    }
+
+    // Pixel Moon / Arcane Rift Orb behind boss
+    this.drawPixelMoon(ctx, mx, Math.floor(groundPy * 0.32), 18, biome.accentGlow);
+
+    // 2. Stepped Pixel Mountain / Citadel Silhouettes
+    this.drawPixelMountains(ctx, pw, groundPy, biome.skyTop, biome.groundBottom);
+
+    // Ambient floating 1x1 / 2x2 pixel embers
+    ctx.fillStyle = biome.particleColor;
     for (const ap of this.engine.ambientParticles) {
-      ctx.save();
-      ctx.globalAlpha = ap.alpha * Math.sin((ap.life / ap.maxLife) * Math.PI);
-      ctx.fillStyle = ap.color;
-      ctx.beginPath();
-      ctx.arc(ap.x, ap.y, ap.size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      const px = Math.round(ap.x / PIXEL_SCALE);
+      const py = Math.round(ap.y / PIXEL_SCALE);
+      ctx.fillRect(px, py, ap.size > 2.6 ? 2 : 1, ap.size > 2.6 ? 2 : 1);
     }
 
-    // 2. Arena Ground & Ancient Boss Summoning Pedestal (NO humanoid characters!)
-    const groundGrad = ctx.createLinearGradient(0, groundY - 8, 0, height);
-    groundGrad.addColorStop(0, biome.groundTop);
-    groundGrad.addColorStop(1, biome.groundBottom);
-    ctx.fillStyle = groundGrad;
-    ctx.fillRect(-20, groundY - 6, width + 40, height - groundY + 30);
+    // 3. Pixel Ground & Stone Brick Summoning Dais (ZERO humanoid characters!)
+    ctx.fillStyle = biome.groundTop;
+    ctx.fillRect(-6, groundPy, pw + 12, 8);
+    this.drawDitherSeam(ctx, pw, groundPy + 6, 6, biome.groundBottom);
+    ctx.fillStyle = biome.groundBottom;
+    ctx.fillRect(-6, groundPy + 12, pw + 12, ph - groundPy + 12);
 
-    // Stone dais & glowing hunter rune circle under the Boss
-    this.drawSummoningDais(ctx, monsterX, groundY + 4, monsterRadius * 1.35, biome.accentGlow);
+    // Crisp 1px horizon border
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(-6, groundPy, pw + 12, 1);
 
-    // 3. Dying split-in-two monster ghosts!
+    this.drawPixelPedestal(ctx, mx, groundPy + 3, Math.round(mr * 1.25), biome.accentGlow);
+
+    // 4. Dying Split-in-Two Pixel Monster Ghosts!
     for (const ghost of this.engine.dyingGhosts) {
-      this.drawSplitDyingMonster(ctx, ghost.monster, ghost.x, ghost.y, ghost.radius, ghost.progress, ghost.slashAngle);
+      this.drawSplitPixelGhost(
+        ctx,
+        ghost.monster,
+        Math.round(ghost.x / PIXEL_SCALE),
+        Math.round(ghost.y / PIXEL_SCALE),
+        Math.round(ghost.radius / PIXEL_SCALE),
+        ghost.progress,
+        ghost.slashAngle
+      );
     }
 
-    // 4. Current Live Monster / Boss
+    // 5. Current Live 48x48 Pixel Monster / Boss!
     const m = this.engine.monster;
     if (m && m.hp > 0) {
-      const pop = 0.72 + 0.28 * Math.sin(Math.min(1, m.spawnAnim) * Math.PI * 0.5);
-      const breath = Math.sin(this.clock * 3.1) * 4;
-      const drawX = monsterX + m.recoilX;
-      const drawY = monsterY + m.recoilY + breath;
+      const frame: 0 | 1 = Math.floor(this.clock * 3.2) % 2 === 0 ? 0 : 1;
+      const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
+      const drawPx = Math.round(mx + m.recoilX / PIXEL_SCALE);
+      const drawPy = Math.round(my + m.recoilY / PIXEL_SCALE);
+      const spriteSize = Math.round(mr * 2.1 * m.scale * pop);
 
-      // Ground shadow
-      ctx.save();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-      ctx.beginPath();
-      ctx.ellipse(
-        drawX,
-        groundY + 5,
-        monsterRadius * 0.85 * m.scale * pop,
-        monsterRadius * 0.18 * m.scale,
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
-      ctx.restore();
+      // Pixel ground shadow oval
+      this.drawPixelShadow(ctx, drawPx, groundPy + 2, Math.round(spriteSize * 0.36), 4);
 
-      ctx.save();
-      ctx.translate(drawX, drawY);
-      ctx.scale(
-        m.scale * pop * (1 + m.squash),
-        m.scale * pop * (1 - m.squash * 0.85)
-      );
-      this.drawMonsterBody(ctx, m, monsterRadius);
-      ctx.restore();
+      const pack = getMonsterPixelSprites(m);
+      const sprite = m.hitFlash > 0.35 ? pack.flash[frame] : pack.frames[frame];
 
-      // 5. Weak Spot Precision Target Reticle!
+      const w = Math.round(spriteSize * (1 + m.squash));
+      const h = Math.round(spriteSize * (1 - m.squash * 0.8));
+      ctx.drawImage(sprite, Math.round(drawPx - w / 2), Math.round(drawPy - h / 2), w, h);
+
+      // 6. Pixel Weak-Spot Crosshair Reticle!
       if (m.weakSpot) {
         const ws = m.weakSpot;
-        const wx = drawX + ws.offsetX * monsterRadius;
-        const wy = drawY + ws.offsetY * monsterRadius;
-        const fadeIn = Math.min(1, ws.life * 6);
-        const fadeOut = Math.min(1, (ws.maxLife - ws.life) * 3);
-        const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
-        this.drawWeakSpotReticle(ctx, wx, wy, ws.radius, ws.pulse, alpha);
+        const wx = Math.round(drawPx + ws.offsetX * mr);
+        const wy = Math.round(drawPy + ws.offsetY * mr);
+        const blinkOn = Math.floor(this.clock * 12) % 4 !== 0;
+        if (blinkOn) {
+          this.drawPixelWeakSpot(ctx, wx, wy, Math.max(6, Math.round(ws.radius / PIXEL_SCALE)));
+        }
       }
     }
 
-    // 6.Dropped Gold Coins & Gems
+    // 7. Bouncing Pixel Gold Coins & Gems
     for (const c of this.engine.coins) {
-      this.drawCoin(ctx, c.x, c.y, c.radius, c.isGem, c.groundY, c.collected);
+      this.drawPixelCoin(
+        ctx,
+        Math.round(c.x / PIXEL_SCALE),
+        Math.round(c.y / PIXEL_SCALE),
+        Math.round(c.groundY / PIXEL_SCALE),
+        c.isGem,
+        c.collected
+      );
     }
 
-    // 7. Hit Sparks, Armor Shards & Shockwave Rings
+    // 8. Chunky Square Pixel Sparks & Pixel Shockwave Rings
     for (const p of this.engine.particles) {
       const t = p.life / p.maxLife;
-      const alpha = Math.max(0, 1 - t);
-      ctx.save();
-      ctx.globalAlpha = alpha;
+      if (t >= 1) continue;
+      const px = Math.round(p.x / PIXEL_SCALE);
+      const py = Math.round(p.y / PIXEL_SCALE);
       if (p.shape === 'ring') {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(1.5, 6 * (1 - t));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (p.shape === 'shard') {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.moveTo(0, -p.size);
-        ctx.lineTo(p.size * 0.75, p.size * 0.65);
-        ctx.lineTo(-p.size * 0.75, p.size * 0.65);
-        ctx.closePath();
-        ctx.fill();
+        this.drawPixelCircleOutline(ctx, px, py, Math.round(p.size / PIXEL_SCALE), p.color);
       } else {
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rotation);
+        const sz = t < 0.5 ? Math.max(2, Math.round(p.size / 2)) : 1;
+        ctx.fillStyle = OUTLINE;
+        ctx.fillRect(px - 1, py - 1, sz + 2, sz + 2);
         ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size * 1.4, -p.size * 0.45, p.size * 2.8, p.size * 0.9);
+        ctx.fillRect(px, py, sz, sz);
       }
-      ctx.restore();
     }
 
-    // 8. Razor Crescent Slash Arcs!
+    // 9. Pixel-Snapped Crescent Slash Arcs!
     for (const arc of this.engine.slashArcs) {
-      this.drawSlashArc(ctx, arc);
+      this.drawPixelSlashArc(ctx, arc);
     }
 
-    // 9. Floating Damage Numbers
+    // 10. Crisp 8-Bit Bitmap Damage Numbers!
     for (const dn of this.engine.damageNumbers) {
       const t = dn.life / dn.maxLife;
-      const alpha = t < 0.7 ? 1 : Math.max(0, 1 - (t - 0.7) / 0.3);
-      const popScale = t < 0.14 ? 0.7 + (t / 0.14) * 0.45 : 1.15 - t * 0.15;
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(dn.x, dn.y);
-      ctx.scale(dn.scale * popScale, dn.scale * popScale);
-      ctx.textAlign = 'center';
-      ctx.lineJoin = 'round';
-
+      if (t > 0.85 && Math.floor(t * 30) % 2 === 0) continue; // Classic 8-bit blink-out!
+      const dx = Math.round(dn.x / PIXEL_SCALE);
+      const dy = Math.round(dn.y / PIXEL_SCALE);
       if (dn.subtext) {
-        ctx.font = '800 11px "Inter", system-ui, sans-serif';
-        ctx.strokeStyle = '#090d16';
-        ctx.lineWidth = 3.5;
-        ctx.strokeText(dn.subtext, 0, -19);
-        ctx.fillStyle = dn.color;
-        ctx.fillText(dn.subtext, 0, -19);
+        drawPixelBitmapText(ctx, dn.subtext, dx, dy - 10, dn.color, 1);
       }
-
-      ctx.font = dn.isCrit
-        ? '900 24px "Inter", system-ui, sans-serif'
-        : '800 19px "Inter", system-ui, sans-serif';
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 4.5;
-      ctx.strokeText(dn.text, 0, 0);
-      ctx.fillStyle = dn.color;
-      ctx.fillText(dn.text, 0, 0);
-      ctx.restore();
+      drawPixelBitmapText(ctx, dn.text, dx, dy, dn.color, dn.isCrit ? 2 : 1);
     }
 
-    // 10. Dramatic Boss / Unlock Banner
+    // 11. Retro Pixel Boss / Unlock Banner
     if (this.engine.bannerTimer > 0) {
-      const a = Math.min(1, this.engine.bannerTimer * 2.5);
-      ctx.save();
-      ctx.globalAlpha = a;
-      const by = Math.max(66, height * 0.17);
-      const grad = ctx.createLinearGradient(width * 0.15, by, width * 0.85, by);
-      grad.addColorStop(0, 'rgba(9, 13, 22, 0)');
-      grad.addColorStop(0.25, 'rgba(9, 13, 22, 0.86)');
-      grad.addColorStop(0.75, 'rgba(9, 13, 22, 0.86)');
-      grad.addColorStop(1, 'rgba(9, 13, 22, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(width * 0.1, by - 26, width * 0.8, 54);
-
-      ctx.strokeStyle = this.engine.bannerColor;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(width * 0.22, by - 26);
-      ctx.lineTo(width * 0.78, by - 26);
-      ctx.moveTo(width * 0.22, by + 28);
-      ctx.lineTo(width * 0.78, by + 28);
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.font = '900 15px "Inter", system-ui, sans-serif';
+      const stagePw = Math.floor(this.engine.arena.width / PIXEL_SCALE);
+      const bx = Math.floor(stagePw * 0.5);
+      const by = Math.max(48, Math.floor(ph * 0.265));
+      const bw = Math.min(stagePw - 16, 210);
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(bx - Math.floor(bw / 2) - 2, by - 13, bw + 4, 26);
+      ctx.fillStyle = '#1E2433';
+      ctx.fillRect(bx - Math.floor(bw / 2), by - 11, bw, 22);
       ctx.fillStyle = this.engine.bannerColor;
-      ctx.fillText(this.engine.bannerText, width * 0.5, by - 4);
+      ctx.fillRect(bx - Math.floor(bw / 2), by - 11, bw, 2);
+      ctx.fillRect(bx - Math.floor(bw / 2), by + 9, bw, 2);
 
-      ctx.font = '700 13px "Inter", system-ui, sans-serif';
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillText(this.engine.bannerSubtext, width * 0.5, by + 16);
-      ctx.restore();
+      drawPixelBitmapText(ctx, this.engine.bannerText, bx, by - 4, this.engine.bannerColor, 1);
+      drawPixelBitmapText(ctx, this.engine.bannerSubtext, bx, by + 5, '#FFFFFF', 1);
     }
 
     ctx.restore();
   }
 
-  private drawDistantSilhouettes(
+  private drawDitherSeam(
     ctx: CanvasRenderingContext2D,
-    width: number,
-    groundY: number,
-    darkTone: string,
-    midTone: string
+    pw: number,
+    yStart: number,
+    height: number,
+    nextColor: string
   ): void {
-    ctx.save();
-    ctx.fillStyle = midTone;
-    ctx.globalAlpha = 0.55;
-    ctx.beginPath();
-    ctx.moveTo(0, groundY);
-    const peaks1 = [0, 0.12, 0.24, 0.37, 0.5, 0.64, 0.79, 0.9, 1.0];
-    const heights1 = [55, 115, 72, 138, 64, 142, 85, 120, 65];
-    for (let i = 0; i < peaks1.length; i++) {
-      ctx.lineTo(peaks1[i] * width, groundY - heights1[i]);
+    ctx.fillStyle = nextColor;
+    for (let dy = 0; dy < height; dy++) {
+      const density = dy / height;
+      for (let x = 0; x < pw; x++) {
+        const checker =
+          density < 0.34
+            ? (x + dy) % 4 === 0
+            : density < 0.67
+              ? (x + dy) % 2 === 0
+              : (x + dy) % 4 !== 0;
+        if (checker) {
+          ctx.fillRect(x, yStart + dy, 1, 1);
+        }
+      }
     }
-    ctx.lineTo(width, groundY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = darkTone;
-    ctx.globalAlpha = 0.65;
-    ctx.beginPath();
-    ctx.moveTo(0, groundY);
-    const peaks2 = [0, 0.16, 0.31, 0.44, 0.58, 0.73, 0.88, 1.0];
-    const heights2 = [35, 78, 42, 62, 48, 84, 44, 38];
-    for (let i = 0; i < peaks2.length; i++) {
-      ctx.lineTo(peaks2[i] * width, groundY - heights2[i]);
-    }
-    ctx.lineTo(width, groundY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
   }
 
-  private drawSummoningDais(
+  private drawPixelMoon(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    glowCol: string
+  ): void {
+    for (let y = -r - 4; y <= r + 4; y++) {
+      for (let x = -r - 4; x <= r + 4; x++) {
+        const d = Math.hypot(x, y);
+        if (d <= r * 0.72) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? glowCol : '#FFFFFF';
+          if (d < r * 0.5) ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(cx + x, cy + y, 1, 1);
+        } else if (d <= r && (x + y) % 2 === 0) {
+          ctx.fillStyle = glowCol;
+          ctx.fillRect(cx + x, cy + y, 1, 1);
+        }
+      }
+    }
+  }
+
+  private drawPixelMountains(
+    ctx: CanvasRenderingContext2D,
+    pw: number,
+    groundPy: number,
+    farCol: string,
+    nearCol: string
+  ): void {
+    ctx.fillStyle = farCol;
+    for (let x = 0; x < pw; x += 2) {
+      const h =
+        16 +
+        Math.floor(Math.abs(Math.sin(x * 0.035) * 24 + Math.cos(x * 0.08) * 10));
+      ctx.fillRect(x, groundPy - h, 2, h);
+    }
+    ctx.fillStyle = nearCol;
+    for (let x = 0; x < pw; x += 2) {
+      const h =
+        8 +
+        Math.floor(Math.abs(Math.cos(x * 0.05 + 1.2) * 15 + Math.sin(x * 0.11) * 6));
+      ctx.fillRect(x, groundPy - h, 2, h);
+    }
+  }
+
+  private drawPixelPedestal(
     ctx: CanvasRenderingContext2D,
     cx: number,
     cy: number,
     rx: number,
-    glowColor: string
+    runeCol: string
   ): void {
-    ctx.save();
-    // Stone platform
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 8, rx * 1.06, rx * 0.24, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // Stepped stone altar slabs
+    const w1 = rx * 2;
+    const w2 = Math.round(rx * 1.65);
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(cx - rx - 1, cy + 1, w1 + 2, 9);
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(cx - rx, cy + 2, w1, 7);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(cx - rx, cy + 2, w1, 2);
 
-    // Glowing arcane boss ring
-    const pulse = 0.45 + 0.25 * Math.sin(this.clock * 2.6);
-    ctx.strokeStyle = glowColor;
-    ctx.globalAlpha = pulse;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, rx * 0.86, rx * 0.18, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(cx - Math.floor(w2 / 2) - 1, cy - 3, w2 + 2, 6);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(cx - Math.floor(w2 / 2), cy - 2, w2, 4);
+    ctx.fillStyle = '#64748B';
+    ctx.fillRect(cx - Math.floor(w2 / 2), cy - 2, w2, 1);
 
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, rx * 0.62, rx * 0.12, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    // Pulsing pixel rune dashes on pedestal top!
+    const pulse = Math.floor(this.clock * 4) % 2 === 0;
+    ctx.fillStyle = pulse ? '#FFFFFF' : runeCol;
+    for (let dx = -Math.floor(w2 * 0.38); dx <= Math.floor(w2 * 0.38); dx += 5) {
+      ctx.fillRect(cx + dx, cy - 1, 3, 1);
+    }
   }
 
-  private drawSplitDyingMonster(
+  private drawPixelShadow(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number
+  ): void {
+    ctx.fillStyle = OUTLINE;
+    for (let y = -ry; y <= ry; y++) {
+      const span = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y * y) / (ry * ry + 0.5))));
+      for (let x = -span; x <= span; x++) {
+        if ((x + y) % 2 === 0) {
+          ctx.fillRect(cx + x, cy + y, 1, 1);
+        }
+      }
+    }
+  }
+
+  private drawSplitPixelGhost(
     ctx: CanvasRenderingContext2D,
     monster: MonsterInstance,
-    x: number,
-    y: number,
-    radius: number,
+    px: number,
+    py: number,
+    pr: number,
     progress: number,
     slashAngle: number
   ): void {
-    const alpha = Math.max(0, 1 - progress);
-    const sep = progress * 46;
-    const nx = -Math.sin(slashAngle);
-    const ny = Math.cos(slashAngle);
+    if (progress > 0.7 && Math.floor(progress * 24) % 2 === 0) return;
+    const pack = getMonsterPixelSprites(monster);
+    const sprite = progress < 0.25 ? pack.flash[0] : pack.frames[0];
+    const size = Math.round(pr * 2.1 * monster.scale);
+    const sep = Math.round(progress * 16);
+    const nx = Math.round(-Math.sin(slashAngle) * sep);
+    const ny = Math.round(Math.cos(slashAngle) * sep);
 
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(x + nx * sep * side, y + ny * sep * side + progress * 16);
-      ctx.rotate(side * progress * 0.18);
+    // Top half & bottom half cleaved apart cleanly!
+    const halfH = Math.floor(sprite.height / 2);
+    const drawHalfH = Math.floor(size / 2);
 
-      // Clip half-plane along the killing sword slash!
-      ctx.beginPath();
-      ctx.save();
-      ctx.rotate(slashAngle);
-      if (side < 0) {
-        ctx.rect(-radius * 2.5, -radius * 2.5, radius * 5, radius * 2.5);
-      } else {
-        ctx.rect(-radius * 2.5, 0, radius * 5, radius * 2.5);
-      }
-      ctx.restore();
-      ctx.clip();
-
-      ctx.scale(monster.scale, monster.scale);
-      this.drawMonsterBody(ctx, monster, radius);
-      ctx.restore();
-    }
+    ctx.drawImage(
+      sprite,
+      0,
+      0,
+      sprite.width,
+      halfH,
+      Math.round(px - size / 2 + nx),
+      Math.round(py - size / 2 - Math.abs(ny)),
+      size,
+      drawHalfH
+    );
+    ctx.drawImage(
+      sprite,
+      0,
+      halfH,
+      sprite.width,
+      sprite.height - halfH,
+      Math.round(px - size / 2 - nx),
+      Math.round(py - size / 2 + drawHalfH + Math.abs(ny)),
+      size,
+      size - drawHalfH
+    );
   }
 
-  private drawMonsterBody(
+  private drawPixelWeakSpot(
     ctx: CanvasRenderingContext2D,
-    m: MonsterInstance,
+    cx: number,
+    cy: number,
     r: number
   ): void {
-    const t = this.clock;
-    // Boss aura halo
-    if (m.isBoss) {
-      ctx.save();
-      const auraGrad = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 1.35);
-      auraGrad.addColorStop(0, m.auraColor + '55');
-      auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = auraGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    const expand = Math.floor(this.clock * 6) % 2;
+    const rad = r + expand;
+    this.drawPixelCircleOutline(ctx, cx, cy, rad + 1, OUTLINE);
+    this.drawPixelCircleOutline(ctx, cx, cy, rad, '#FF3366');
 
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    switch (m.archetype) {
-      case 'golem':
-        this.drawGolem(ctx, m, r, t);
-        break;
-      case 'arachne':
-        this.drawArachne(ctx, m, r, t);
-        break;
-      case 'wyvern':
-        this.drawWyvern(ctx, m, r, t);
-        break;
-      case 'lich':
-        this.drawLich(ctx, m, r, t);
-        break;
-      case 'kraken':
-        this.drawKraken(ctx, m, r, t);
-        break;
-      case 'frostgiant':
-        this.drawFrostGiant(ctx, m, r, t);
-        break;
-      case 'colossus':
-        this.drawColossus(ctx, m, r, t);
-        break;
-      case 'seraph':
-        this.drawSeraph(ctx, m, r, t);
-        break;
-      case 'mimic':
-        this.drawMimic(ctx, m, r, t);
-        break;
-    }
-
-    // Major Boss Crown Emblem
-    if (m.isBoss) {
-      ctx.save();
-      ctx.translate(0, -r * 0.96);
-      ctx.fillStyle = m.isMajorBoss ? '#f43f5e' : '#fbbf24';
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-18, 6);
-      ctx.lineTo(-22, -10);
-      ctx.lineTo(-9, -2);
-      ctx.lineTo(0, -16);
-      ctx.lineTo(9, -2);
-      ctx.lineTo(22, -10);
-      ctx.lineTo(18, 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Crisp white impact flash overlay when slashed
-    if (m.hitFlash > 0.05) {
-      ctx.save();
-      ctx.globalAlpha = m.hitFlash * 0.52;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    // Corner pixel brackets + yellow bullseye pixel!
+    ctx.fillStyle = '#FFE44D';
+    ctx.fillRect(cx - rad - 2, cy, 3, 1);
+    ctx.fillRect(cx + rad, cy, 3, 1);
+    ctx.fillRect(cx, cy - rad - 2, 1, 3);
+    ctx.fillRect(cx, cy + rad, 1, 3);
+    ctx.fillRect(cx - 1, cy - 1, 3, 3);
   }
 
-  private bodyGrad(
+  private drawPixelCircleOutline(
     ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
     r: number,
-    primary: string,
-    secondary: string
-  ): CanvasGradient {
-    const g = ctx.createRadialGradient(-r * 0.22, -r * 0.32, r * 0.08, 0, r * 0.1, r * 0.95);
-    g.addColorStop(0, primary);
-    g.addColorStop(0.7, primary);
-    g.addColorStop(1, secondary);
-    return g;
-  }
-
-  private drawGolem(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    const sway = Math.sin(t * 2.5) * 5;
-    // Floating boulder fists & gauntlets
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = m.secondaryColor;
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.62, -r * 0.45 + sway * side);
-      ctx.lineTo(side * r * 1.12, -r * 0.18 + sway * side);
-      ctx.lineTo(side * r * 1.04, r * 0.52 + sway * side);
-      ctx.lineTo(side * r * 0.64, r * 0.62 + sway * side);
-      ctx.lineTo(side * r * 0.52, r * 0.22 + sway * side);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Glowing rune crack on fist
-      ctx.strokeStyle = m.eyeColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.88, -r * 0.02 + sway * side);
-      ctx.lineTo(side * r * 0.78, r * 0.28 + sway * side);
-      ctx.stroke();
-    }
-
-    // Craggy monolith torso
-    ctx.fillStyle = this.bodyGrad(ctx, r, m.primaryColor, m.secondaryColor);
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.86);
-    ctx.lineTo(r * 0.44, -r * 0.72);
-    ctx.lineTo(r * 0.72, -r * 0.36);
-    ctx.lineTo(r * 0.76, r * 0.38);
-    ctx.lineTo(r * 0.44, r * 0.82);
-    ctx.lineTo(-r * 0.44, r * 0.82);
-    ctx.lineTo(-r * 0.76, r * 0.38);
-    ctx.lineTo(-r * 0.72, -r * 0.36);
-    ctx.lineTo(-r * 0.44, -r * 0.72);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Stone armor brow & chest fissure lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.48, -r * 0.46);
-    ctx.lineTo(0, -r * 0.32);
-    ctx.lineTo(r * 0.48, -r * 0.46);
-    ctx.stroke();
-
-    // Glowing rune core in chest
-    ctx.fillStyle = m.eyeColor;
-    ctx.shadowColor = m.eyeColor;
-    ctx.shadowBlur = 18;
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.08);
-    ctx.lineTo(r * 0.22, r * 0.22);
-    ctx.lineTo(0, r * 0.52);
-    ctx.lineTo(-r * 0.22, r * 0.22);
-    ctx.closePath();
-    ctx.fill();
-
-    this.drawFierceEyes(ctx, -r * 0.34, r * 0.24, m.eyeColor);
-    ctx.shadowBlur = 0;
-  }
-
-  private drawArachne(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    // 8 articulated armoured spider legs!
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const legWave = Math.sin(t * 5 + i * 1.1 + side) * 7;
-        const yOff = -r * 0.26 + i * (r * 0.22);
-        ctx.strokeStyle = '#090d16';
-        ctx.lineWidth = 10;
-        ctx.beginPath();
-        ctx.moveTo(side * r * 0.35, yOff);
-        ctx.lineTo(side * r * (0.95 + i * 0.05), yOff - r * 0.3 + legWave);
-        ctx.lineTo(side * r * (1.18 - i * 0.04), yOff + r * 0.38 + legWave);
-        ctx.stroke();
-
-        ctx.strokeStyle = m.primaryColor;
-        ctx.lineWidth = 5.5;
-        ctx.stroke();
-      }
-    }
-
-    // Venom abdomen behind with hourglass mark
-    ctx.fillStyle = m.secondaryColor;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3.8;
-    ctx.beginPath();
-    ctx.ellipse(0, -r * 0.28, r * 0.68, r * 0.58, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = m.eyeColor;
-    ctx.globalAlpha = 0.65;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.16, -r * 0.62);
-    ctx.lineTo(r * 0.16, -r * 0.62);
-    ctx.lineTo(-r * 0.14, -r * 0.34);
-    ctx.lineTo(r * 0.14, -r * 0.34);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // Chitin head & carapace
-    ctx.fillStyle = this.bodyGrad(ctx, r * 0.7, m.primaryColor, m.secondaryColor);
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.16, r * 0.54, r * 0.48, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Dripping fangs
-    ctx.fillStyle = '#f8fafc';
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.13, r * 0.48);
-      ctx.lineTo(side * r * 0.34, r * 0.46);
-      ctx.lineTo(side * r * 0.2, r * 0.86);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Cluster of 6 glowing spider eyes!
-    ctx.fillStyle = m.eyeColor;
-    ctx.shadowColor = m.eyeColor;
-    ctx.shadowBlur = 12;
-    const eyeCoords = [
-      [-0.18, 0.12, 8],
-      [0.18, 0.12, 8],
-      [-0.33, 0.02, 5],
-      [0.33, 0.02, 5],
-      [-0.1, -0.03, 4.5],
-      [0.1, -0.03, 4.5],
-    ];
-    for (const [ex, ey, er] of eyeCoords) {
-      ctx.beginPath();
-      ctx.arc(ex * r, ey * r, er, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.shadowBlur = 0;
-  }
-
-  private drawWyvern(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    const flap = Math.sin(t * 4.5) * r * 0.16;
-    // Ribbed dragon wings!
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = m.secondaryColor;
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.28, -r * 0.14);
-      ctx.lineTo(side * r * 0.85, -r * 0.72 + flap * 0.7);
-      ctx.lineTo(side * r * 1.28, -r * 0.56 + flap);
-      ctx.lineTo(side * r * 1.18, r * 0.16 + flap * 0.6);
-      ctx.quadraticCurveTo(side * r * 0.84, r * 0.02, side * r * 0.72, r * 0.34);
-      ctx.quadraticCurveTo(side * r * 0.45, r * 0.15, side * r * 0.3, r * 0.25);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Wing membrane rib strut
-      ctx.strokeStyle = m.primaryColor;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.85, -r * 0.72 + flap * 0.7);
-      ctx.lineTo(side * r * 0.72, r * 0.32);
-      ctx.stroke();
-    }
-
-    // Armored drake torso & belly plates
-    ctx.fillStyle = this.bodyGrad(ctx, r, m.primaryColor, m.secondaryColor);
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3.8;
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.16, r * 0.58, r * 0.66, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing magma/draconic belly scales
-    ctx.strokeStyle = m.eyeColor;
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 2.5;
-    for (let s = 0; s < 3; s++) {
-      const sy = r * (0.28 + s * 0.16);
-      ctx.beginPath();
-      ctx.moveTo(-r * (0.28 - s * 0.04), sy);
-      ctx.quadraticCurveTo(0, sy + 10, r * (0.28 - s * 0.04), sy);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-
-    // Swept Elder Dragon horns
-    ctx.fillStyle = '#fde68a';
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3.2;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.22, -r * 0.44);
-      ctx.quadraticCurveTo(side * r * 0.68, -r * 0.92, side * r * 0.56, -r * 1.02);
-      ctx.lineTo(side * r * 0.08, -r * 0.54);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Armored Dragon Skull
-    ctx.fillStyle = this.bodyGrad(ctx, r * 0.6, m.primaryColor, m.secondaryColor);
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.72);
-    ctx.lineTo(r * 0.46, -r * 0.26);
-    ctx.lineTo(r * 0.32, r * 0.22);
-    ctx.lineTo(0, r * 0.36);
-    ctx.lineTo(-r * 0.32, r * 0.22);
-    ctx.lineTo(-r * 0.46, -r * 0.26);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing furnace maw + fangs + fierce eyes
-    this.drawFierceEyes(ctx, -r * 0.24, r * 0.21, m.eyeColor);
-    ctx.fillStyle = m.eyeColor;
-    ctx.shadowColor = m.eyeColor;
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.2, r * 0.1);
-    ctx.lineTo(0, r * 0.25);
-    ctx.lineTo(r * 0.2, r * 0.1);
-    ctx.lineTo(0, r * 0.03);
-    ctx.closePath();
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  }
-
-  private drawLich(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    // Tattered spectral robe
-    ctx.fillStyle = m.secondaryColor;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.45, -r * 0.35);
-    ctx.lineTo(r * 0.45, -r * 0.35);
-    ctx.lineTo(r * 0.72, r * 0.75);
-    ctx.lineTo(r * 0.35, r * 0.55);
-    ctx.lineTo(0, r * 0.82);
-    ctx.lineTo(-r * 0.35, r * 0.55);
-    ctx.lineTo(-r * 0.72, r * 0.75);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // High collar mantle
-    ctx.fillStyle = m.primaryColor;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.68, -r * 0.55);
-    ctx.lineTo(0, -r * 0.1);
-    ctx.lineTo(r * 0.68, -r * 0.55);
-    ctx.lineTo(r * 0.52, r * 0.15);
-    ctx.lineTo(-r * 0.52, r * 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Pale skull cranium
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.arc(0, -r * 0.22, r * 0.38, Math.PI * 0.85, Math.PI * 0.15, false);
-    ctx.lineTo(r * 0.22, r * 0.18);
-    ctx.lineTo(-r * 0.22, r * 0.18);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Orbiting necrotic soul orbs
-    for (let i = 0; i < 3; i++) {
-      const ang = t * 2.4 + (i * Math.PI * 2) / 3;
-      const ox = Math.cos(ang) * r * 0.85;
-      const oy = Math.sin(ang) * r * 0.32;
-      ctx.fillStyle = m.eyeColor;
-      ctx.shadowColor = m.eyeColor;
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(ox, oy, 8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Blazing eye sockets
-    this.drawFierceEyes(ctx, -r * 0.22, r * 0.15, m.eyeColor);
-    ctx.shadowBlur = 0;
-  }
-
-  private drawKraken(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    // Writhing tentacles!
-    ctx.strokeStyle = m.secondaryColor;
-    ctx.lineWidth = 12;
-    for (let i = -3; i <= 3; i++) {
-      if (i === 0) continue;
-      const wave = Math.sin(t * 3.8 + i) * 14;
-      ctx.beginPath();
-      ctx.moveTo(i * r * 0.14, r * 0.2);
-      ctx.quadraticCurveTo(i * r * 0.34 + wave, r * 0.55, i * r * 0.28 - wave * 0.6, r * 0.85);
-      ctx.stroke();
-    }
-
-    // bulbous abyssal mantle head
-    ctx.fillStyle = m.primaryColor;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.82);
-    ctx.bezierCurveTo(r * 0.82, -r * 0.5, r * 0.68, r * 0.28, r * 0.45, r * 0.36);
-    ctx.lineTo(-r * 0.45, r * 0.36);
-    ctx.bezierCurveTo(-r * 0.68, r * 0.28, -r * 0.82, -r * 0.5, 0, -r * 0.82);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Giant Cyclopean Abyssal Eye!
-    ctx.fillStyle = m.eyeColor;
-    ctx.shadowColor = m.eyeColor;
-    ctx.shadowBlur = 15;
-    ctx.beginPath();
-    ctx.ellipse(0, -r * 0.12, r * 0.32, r * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    ctx.fillStyle = '#090d16';
-    ctx.beginPath();
-    ctx.ellipse(0, -r * 0.12, r * 0.07, r * 0.19, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  private drawFrostGiant(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    const breath = Math.sin(t * 2.2) * 3;
-    // Jagged ice shoulder spires
-    ctx.fillStyle = '#bae6fd';
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * r * 0.4, -r * 0.3);
-      ctx.lineTo(side * r * 1.02, -r * 0.72 + breath);
-      ctx.lineTo(side * r * 0.95, r * 0.15);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Broad armored torso
-    ctx.fillStyle = m.primaryColor;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.62, -r * 0.52, r * 1.24, r * 1.18, 22);
-    ctx.fill();
-    ctx.stroke();
-
-    // Braided frost beard
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.42, -r * 0.05);
-    ctx.lineTo(r * 0.42, -r * 0.05);
-    ctx.lineTo(r * 0.22, r * 0.78);
-    ctx.lineTo(0, r * 0.62);
-    ctx.lineTo(-r * 0.22, r * 0.78);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    this.drawFierceEyes(ctx, -r * 0.24, r * 0.22, m.eyeColor);
-  }
-
-  private drawColossus(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    // Spinning brass cogwheel behind torso!
-    ctx.save();
-    ctx.rotate(t * 1.1);
-    ctx.fillStyle = m.secondaryColor;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3;
-    const teeth = 10;
-    ctx.beginPath();
-    for (let i = 0; i < teeth * 2; i++) {
-      const ang = (i * Math.PI) / teeth;
-      const rad = i % 2 === 0 ? r * 0.96 : r * 0.78;
-      const px = Math.cos(ang) * rad;
-      const py = Math.sin(ang) * rad;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Heavy octagonal chassis
-    ctx.fillStyle = m.primaryColor;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.58, -r * 0.62, r * 1.16, r * 1.28, 16);
-    ctx.fill();
-    ctx.stroke();
-
-    // Blazing visor & furnace core
-    ctx.fillStyle = m.eyeColor;
-    ctx.shadowColor = m.eyeColor;
-    ctx.shadowBlur = 14;
-    ctx.fillRect(-r * 0.36, -r * 0.34, r * 0.72, r * 0.14);
-    ctx.beginPath();
-    ctx.arc(0, r * 0.22, r * 0.24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  }
-
-  private drawSeraph(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    // Six radiant astral energy wings
-    for (const side of [-1, 1]) {
-      for (let w = 0; w < 3; w++) {
-        ctx.save();
-        ctx.rotate(side * (-0.35 + w * 0.38 + Math.sin(t * 3 + w) * 0.06));
-        ctx.fillStyle = w === 1 ? m.primaryColor : m.secondaryColor;
-        ctx.strokeStyle = '#fde68a';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(side * r * 1.18, -r * 0.26);
-        ctx.lineTo(side * r * 0.95, r * 0.14);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // Counter-rotating golden Ophanim rings!
-    for (let ring = 0; ring < 2; ring++) {
-      ctx.save();
-      ctx.rotate(t * (ring === 0 ? 1.4 : -1.8));
-      ctx.strokeStyle = ring === 0 ? '#fde047' : m.eyeColor;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * (0.72 - ring * 0.16), r * (0.34 + ring * 0.24), 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Singularity core eye
-    ctx.fillStyle = '#090d16';
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = m.eyeColor;
-    ctx.shadowColor = m.eyeColor;
-    ctx.shadowBlur = 16;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  }
-
-  private drawMimic(ctx: CanvasRenderingContext2D, m: MonsterInstance, r: number, t: number): void {
-    const chomp = Math.abs(Math.sin(t * 6)) * r * 0.12;
-    // Lower treasure chest box
-    ctx.fillStyle = m.secondaryColor;
-    ctx.strokeStyle = '#090d16';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.68, -r * 0.05, r * 1.36, r * 0.72, 10);
-    ctx.fill();
-    ctx.stroke();
-
-    // Dark mouth cavity + gold coins + lolling tongue
-    ctx.fillStyle = '#450a0a';
-    ctx.fillRect(-r * 0.58, -r * 0.22 - chomp, r * 1.16, r * 0.26 + chomp);
-
-    // Jagged white mimic teeth
-    ctx.fillStyle = '#f8fafc';
-    for (let i = -3; i <= 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(i * r * 0.15 - 7, -r * 0.2 - chomp);
-      ctx.lineTo(i * r * 0.15 + 7, -r * 0.2 - chomp);
-      ctx.lineTo(i * r * 0.15, -r * 0.04 - chomp * 0.5);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Upper ornate golden chest lid
-    ctx.fillStyle = m.primaryColor;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.7, -r * 0.58 - chomp, r * 1.4, r * 0.4, [18, 18, 4, 4]);
-    ctx.fill();
-    ctx.stroke();
-
-    // Glowing greedy eyes
-    this.drawFierceEyes(ctx, -r * 0.36 - chomp, r * 0.22, m.eyeColor);
-  }
-
-  private drawFierceEyes(
-    ctx: CanvasRenderingContext2D,
-    y: number,
-    halfSpan: number,
     color: string
   ): void {
-    ctx.save();
+    if (r <= 0) return;
     ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 12;
-    for (const side of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(side * (halfSpan - 12), y - 4);
-      ctx.lineTo(side * (halfSpan + 14), y - 9);
-      ctx.lineTo(side * (halfSpan + 10), y + 6);
-      ctx.lineTo(side * (halfSpan - 10), y + 4);
-      ctx.closePath();
-      ctx.fill();
+    let x = r;
+    let y = 0;
+    let err = 1 - x;
+    while (x >= y) {
+      ctx.fillRect(cx + x, cy + y, 1, 1);
+      ctx.fillRect(cx + y, cy + x, 1, 1);
+      ctx.fillRect(cx - y, cy + x, 1, 1);
+      ctx.fillRect(cx - x, cy + y, 1, 1);
+      ctx.fillRect(cx - x, cy - y, 1, 1);
+      ctx.fillRect(cx - y, cy - x, 1, 1);
+      ctx.fillRect(cx + y, cy - x, 1, 1);
+      ctx.fillRect(cx + x, cy - y, 1, 1);
+      y++;
+      if (err < 0) {
+        err += 2 * y + 1;
+      } else {
+        x--;
+        err += 2 * (y - x + 1);
+      }
     }
-    ctx.restore();
   }
 
-  private drawWeakSpotReticle(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    radius: number,
-    pulse: number,
-    alpha: number
-  ): void {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(x, y);
-
-    const scale = 1 + Math.sin(pulse) * 0.12;
-    ctx.scale(scale, scale);
-
-    ctx.shadowColor = '#f43f5e';
-    ctx.shadowBlur = 14;
-    ctx.strokeStyle = '#fb7185';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.rotate(pulse * 0.35);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 2.5;
-    // Crosshair diamond ticks
-    for (let i = 0; i < 4; i++) {
-      ctx.rotate(Math.PI * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(0, -radius - 6);
-      ctx.lineTo(0, -radius + 5);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  private drawSlashArc(ctx: CanvasRenderingContext2D, arc: SlashArc): void {
+  private drawPixelSlashArc(ctx: CanvasRenderingContext2D, arc: SlashArc): void {
     const t = arc.life / arc.maxLife;
-    const alpha = Math.max(0, 1 - Math.pow(t, 1.45));
-    const sweepScale = 0.78 + 0.32 * Math.sin(Math.min(1, t * 2.2) * Math.PI * 0.5);
+    if (t >= 1) return;
 
-    ctx.save();
-    ctx.globalAlpha = alpha * (arc.isSpirit ? 0.68 : 1);
-    ctx.translate(arc.x, arc.y);
-    ctx.rotate(arc.angle);
-    ctx.scale(sweepScale, sweepScale);
+    const cx = Math.round(arc.x / PIXEL_SCALE);
+    const cy = Math.round(arc.y / PIXEL_SCALE);
+    const halfLen = Math.round((arc.length / PIXEL_SCALE) * 0.5);
+    const bow = Math.round((arc.isHeavenly ? 10 : arc.length * 0.2) / PIXEL_SCALE);
+    const maxThick = Math.max(1, Math.round((arc.thickness / PIXEL_SCALE) * (1 - t * 0.55)));
 
-    ctx.shadowColor = arc.glow;
-    ctx.shadowBlur = arc.isHeavenly ? 28 : arc.isCrit ? 18 : 11;
+    const cos = Math.cos(arc.angle);
+    const sin = Math.sin(arc.angle);
 
-    const halfLen = arc.length * 0.5;
-    const bow = arc.isHeavenly ? 28 : arc.length * 0.22;
-    const thick = arc.thickness * (1 - t * 0.55);
+    const steps = Math.max(12, halfLen * 2);
+    for (let pass = 0; pass < 3; pass++) {
+      ctx.fillStyle =
+        pass === 0 ? OUTLINE : pass === 1 ? arc.color : '#FFFFFF';
+      for (let i = 0; i <= steps; i++) {
+        const u = (i / steps) * 2 - 1; // -1 .. +1
+        if (pass === 2 && Math.abs(u) > 0.78) continue;
 
-    // Outer colored crescent wave
-    ctx.fillStyle = arc.color;
-    ctx.beginPath();
-    ctx.moveTo(-halfLen, 0);
-    ctx.quadraticCurveTo(0, -bow - thick, halfLen, 0);
-    ctx.quadraticCurveTo(0, -bow + thick * 0.65, -halfLen, 0);
-    ctx.closePath();
-    ctx.fill();
+        const taper = 1 - u * u;
+        const lx = u * halfLen;
+        const ly = -taper * bow;
 
-    // White-hot razor core
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(-halfLen * 0.85, 0);
-    ctx.quadraticCurveTo(0, -bow - thick * 0.35, halfLen * 0.85, 0);
-    ctx.quadraticCurveTo(0, -bow + thick * 0.2, -halfLen * 0.85, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore();
+        const wx = Math.round(cx + lx * cos - ly * sin);
+        const wy = Math.round(cy + lx * sin + ly * cos);
+        const sz =
+          pass === 0
+            ? Math.max(2, Math.ceil(maxThick * taper) + 2)
+            : pass === 1
+              ? Math.max(1, Math.ceil(maxThick * taper))
+              : Math.max(1, Math.floor(maxThick * taper * 0.55));
+        const off = Math.floor(sz / 2);
+        ctx.fillRect(wx - off, wy - off, sz, sz);
+      }
+    }
   }
 
-  private drawCoin(
+  private drawPixelCoin(
     ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    r: number,
+    px: number,
+    py: number,
+    groundPy: number,
     isGem: boolean,
-    groundY: number,
     collected: boolean
   ): void {
-    ctx.save();
     if (!collected) {
-      ctx.fillStyle = 'rgba(0,0,0,0.32)';
-      ctx.beginPath();
-      ctx.ellipse(x, groundY + 4, r * 0.9, r * 0.32, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = OUTLINE;
+      ctx.fillRect(px - 2, groundPy + 1, 5, 1);
     }
 
-    const spinWidth = Math.max(0.38, Math.abs(Math.cos(this.clock * 7 + x * 0.05)));
-    ctx.translate(x, y);
-    ctx.scale(spinWidth, 1);
+    const spinFrame = Math.floor(this.clock * 10 + px) % 4;
+    const w = spinFrame === 1 || spinFrame === 3 ? 3 : spinFrame === 2 ? 2 : 5;
+    const h = 5;
+    const x0 = px - Math.floor(w / 2);
+    const y0 = py - 2;
 
-    if (isGem) {
-      ctx.fillStyle = '#38bdf8';
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 1.15);
-      ctx.lineTo(r, 0);
-      ctx.lineTo(0, r * 1.15);
-      ctx.lineTo(-r, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#d97706';
-      ctx.fillRect(-1.5, -r * 0.45, 3, r * 0.9);
-    }
-    ctx.restore();
+    ctx.fillStyle = OUTLINE;
+    ctx.fillRect(x0 - 1, y0 - 1, w + 2, h + 2);
+    ctx.fillStyle = isGem ? '#17C8FF' : '#FFB30F';
+    ctx.fillRect(x0, y0, w, h);
+    ctx.fillStyle = isGem ? '#FFFFFF' : '#FFE44D';
+    ctx.fillRect(x0, y0, Math.max(1, w - 1), 2);
   }
 
   // =========================================================================
-  // LITTLE SWORD MOUSE CURSOR OVERLAY
+  // 16-BIT PIXEL LITTLE SWORD MOUSE CURSOR OVERLAY
   // =========================================================================
 
-  private renderSwordCursor(): void {
+  private renderPixelSwordCursor(): void {
     const ctx = this.cursorCtx;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    ctx.imageSmoothingEnabled = false;
+    const pw = this.cursorCanvas.width;
+    const ph = this.cursorCanvas.height;
+    ctx.clearRect(0, 0, pw, ph);
 
-    ctx.save();
-    ctx.scale(this.dpr, this.dpr);
-    ctx.clearRect(0, 0, vw, vh);
-
-    if (!this.engine.cursorVisible) {
-      ctx.restore();
-      return;
-    }
+    if (!this.engine.cursorVisible) return;
 
     const skin = this.engine.getEquippedSwordSkin();
-    const trail = this.engine.cursorTrail;
+    const sprite = getSwordPixelSprite(skin);
+    const tipPx = Math.round(this.engine.cursorX / PIXEL_SCALE);
+    const tipPy = Math.round(this.engine.cursorY / PIXEL_SCALE);
 
-    // 1. Gleaming blade tip ribbon trail
-    if (trail.length >= 2) {
-      for (let i = 1; i < trail.length; i++) {
-        const prev = trail[i - 1];
-        const curr = trail[i];
-        const alpha = Math.max(0, (1 - curr.age / 0.14) * 0.48);
-        ctx.strokeStyle = skin.slashColor;
-        ctx.globalAlpha = alpha;
-        ctx.lineWidth = (i / trail.length) * 4.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(curr.x, curr.y);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+    // 1. Pixel-Block Ribbon Trail following the sword tip!
+    const trail = this.engine.cursorTrail;
+    for (let i = 0; i < trail.length; i++) {
+      const pt = trail[i];
+      if (pt.age > 0.12) continue;
+      const tx = Math.round(pt.x / PIXEL_SCALE);
+      const ty = Math.round(pt.y / PIXEL_SCALE);
+      const sz = pt.age < 0.05 ? 2 : 1;
+      ctx.fillStyle = pt.age < 0.04 ? '#FFFFFF' : skin.slashColor;
+      ctx.fillRect(tx, ty, sz, sz);
     }
 
-    // 2. Compute sword angle & pivot swing animation!
-    // Base cursor angle: -42 deg so the sword points cleanly up-left like a classic cursor
-    // with the sharp tip right at (cursorX, cursorY).
-    const velTilt = Math.max(-0.22, Math.min(0.22, this.engine.cursorVx * 0.012));
-    const baseAngle = -Math.PI * 0.24 + velTilt;
-
-    let swingAngleOffset = 0;
+    // 2. Render 24x24 Pixel Sword Sprite!
+    // At rest, draw straight onto integer pixel coordinates (zero rotation artifacts!).
+    // During an active click-slash swing, rotate on the low-res pixel canvas so every
+    // rotated pixel STILL snaps to exact 3x3 screen blocks!
     const sp = this.engine.swingProgress;
-
-    ctx.translate(this.engine.cursorX, this.engine.cursorY);
+    ctx.save();
+    ctx.translate(tipPx, tipPy);
 
     if (sp < 1) {
-      // Snappy whip arc around the hilt!
-      // Ease-out slash from -65 deg through +65 deg and spring back smoothly
       const arcSpan = this.engine.swingIsCrit ? 1.55 : 1.25;
       const slashCurve =
         sp < 0.62
           ? -0.6 + (sp / 0.62) * 1.45
           : 0.85 * (1 - (sp - 0.62) / 0.38);
-      swingAngleOffset = slashCurve * arcSpan * this.engine.swingDir;
+      const swingAngleOffset = slashCurve * arcSpan * this.engine.swingDir;
 
-      // Motion-smear crescent right around the cursor sword during active click swing!
-      ctx.save();
-      ctx.globalAlpha = (1 - sp) * 0.72;
-      ctx.rotate(baseAngle + swingAngleOffset * 0.5);
-      ctx.strokeStyle = this.engine.swingIsCrit ? '#fde047' : skin.slashColor;
-      ctx.shadowColor = skin.slashGlow;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = this.engine.swingIsCrit ? 8 : 5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(14, 18, 34, -Math.PI * 0.85, -Math.PI * 0.15);
-      ctx.stroke();
-      ctx.restore();
-    }
+      // Pixel crescent smear around cursor during swing!
+      ctx.fillStyle = this.engine.swingIsCrit ? '#FFE44D' : skin.slashColor;
+      for (let a = -5; a <= 5; a++) {
+        const ang = -Math.PI * 0.75 + swingAngleOffset * 0.5 + a * 0.13;
+        const sx = Math.round(11 + Math.cos(ang) * 13);
+        const sy = Math.round(11 + Math.sin(ang) * 13);
+        ctx.fillRect(sx, sy, 2, 2);
+      }
 
-    // Pivot around the hilt slightly when swinging so the blade sweeps across the click spot!
-    ctx.rotate(baseAngle);
-    if (sp < 1) {
-      const hiltPivotY = 42;
-      ctx.translate(0, hiltPivotY);
+      // Pivot around hilt at (16, 16) in 24x24 sprite space!
+      ctx.translate(15, 15);
       ctx.rotate(swingAngleOffset);
-      ctx.translate(0, -hiltPivotY);
+      ctx.translate(-15, -15);
     }
 
-    drawSwordShape(ctx, skin, this.engine.swingIsCrit && sp < 0.7 ? 1.12 : 1.0, false);
-
+    // Offset (-1, -1) puts the exact pixel sword tip (1, 1) right on (tipPx, tipPy)!
+    ctx.drawImage(sprite, -1, -1);
     ctx.restore();
   }
 }

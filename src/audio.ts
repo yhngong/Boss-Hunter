@@ -1,6 +1,8 @@
 class SoundSynth {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
   private muted = false;
+  private volume = 0.8;
   private comboStep = 0;
   private lastSlashTime = 0;
 
@@ -12,12 +14,28 @@ class SoundSynth {
     return this.muted;
   }
 
+  public setVolume(vol: number): void {
+    this.volume = Math.max(0, Math.min(1, vol));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+    }
+  }
+
+  private out(): AudioNode | null {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain) return null;
+    return this.masterGain;
+  }
+
   private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
+    if (this.muted || this.volume <= 0.001) return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.volume;
+      this.masterGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -63,7 +81,7 @@ class SoundSynth {
 
     noise.connect(filter);
     filter.connect(whooshGain);
-    whooshGain.connect(ctx.destination);
+    whooshGain.connect(this.out()!);
     noise.start(now);
 
     // 2. Crisp steel ring + meaty impact thud
@@ -78,7 +96,7 @@ class SoundSynth {
     hitGain.gain.exponentialRampToValueAtTime(0.001, now + (isCrit ? 0.13 : 0.075));
 
     osc.connect(hitGain);
-    hitGain.connect(ctx.destination);
+    hitGain.connect(this.out()!);
     osc.start(now);
     osc.stop(now + (isCrit ? 0.14 : 0.08));
 
@@ -94,7 +112,7 @@ class SoundSynth {
       chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
 
       chime.connect(chimeGain);
-      chimeGain.connect(ctx.destination);
+      chimeGain.connect(this.out()!);
       chime.start(now);
       chime.stop(now + 0.17);
     }
@@ -115,7 +133,7 @@ class SoundSynth {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out()!);
     osc.start(now);
     osc.stop(now + 0.46);
   }
@@ -136,7 +154,7 @@ class SoundSynth {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out()!);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -155,7 +173,7 @@ class SoundSynth {
       gain.gain.setValueAtTime(0.14, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out()!);
       osc.start(now);
       osc.stop(now + 0.18);
       return;
@@ -172,7 +190,7 @@ class SoundSynth {
       gain.gain.setValueAtTime(0.13, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out()!);
       osc.start(t);
       osc.stop(t + 0.34);
     });
@@ -198,7 +216,7 @@ class SoundSynth {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out()!);
     osc.start(now);
     osc.stop(now + 0.45);
   }
@@ -218,7 +236,7 @@ class SoundSynth {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out()!);
     osc.start(now);
     osc.stop(now + 0.12);
   }
@@ -237,7 +255,7 @@ class SoundSynth {
       gain.gain.setValueAtTime(0.13, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.out()!);
       osc.start(t);
       osc.stop(t + 0.58);
     });

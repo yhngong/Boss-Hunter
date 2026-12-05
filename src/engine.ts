@@ -102,6 +102,7 @@ export class GameEngine {
   constructor() {
     this.state = this.loadState();
     sound.setMuted(this.state.muted);
+    sound.setVolume(this.state.sfxVolume ?? 0.8);
     this.checkSwordSkinUnlocks(true);
     this.spawnEncounter(false);
     this.seedAmbientParticles();
@@ -144,6 +145,9 @@ export class GameEngine {
         bossesSlain: 0,
       },
       muted: false,
+      sfxVolume: 0.8,
+      themeMode: 'dark',
+      crtScanlines: false,
       showSpiritSlashes: true,
       lastSavedAt: Date.now(),
     };

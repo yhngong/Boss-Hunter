@@ -344,7 +344,7 @@ export class GameEngine {
       }
     }
 
-    const levelScale = lvl * Math.pow(1.032, Math.max(0, lvl - 1));
+    const levelScale = lvl * Math.pow(1.022, Math.max(0, lvl - 1));
     const globalSpiritMult = 1 + this.getPerkBonusSum('allDpsMult');
 
     return spirit.baseDps * levelScale * selfMult * globalSpiritMult * this.getAllDamageMultiplier();
@@ -402,7 +402,7 @@ export class GameEngine {
 
   public getCritMultiplier(): number {
     return (
-      3.4 +
+      2.0 +
       this.getSkinPassiveSum('critMult') +
       this.getPerkBonusSum('critDamage') +
       this.getArtifactEffect('critDamage')
@@ -410,7 +410,7 @@ export class GameEngine {
   }
 
   public getWeakSpotMultiplier(): number {
-    let mult = 2.2 + this.getArtifactEffect('weakSpotBonus');
+    let mult = 1.55 + this.getArtifactEffect('weakSpotBonus');
     const radar = this.state.skills.weakpoint_radar;
     if (radar && radar.level > 0 && radar.activeRemaining > 0) {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'weakpoint_radar')!;
@@ -542,7 +542,7 @@ export class GameEngine {
       this.showBanner(
         isMajorBoss ? `WORLD BOSS - STAGE ${this.state.stage}` : `BOSS FIGHT - STAGE ${this.state.stage}`,
         identity.name,
-        isMajorBoss ? '#ff3366' : '#ffe44d',
+        isMajorBoss ? '#d88b8b' : '#d6c69e',
         1.8
       );
     } else {
@@ -601,8 +601,8 @@ export class GameEngine {
     // Hold-and-whip swipe slashing across the arena!
     if (isBladeHeld && this.swipeCooldown <= 0 && x < this.arena.width) {
       const distMoved = Math.hypot(x - prevX, y - prevY);
-      if (distMoved >= 28) {
-        this.swipeCooldown = 0.085;
+      if (distMoved >= 38) {
+        this.swipeCooldown = 0.155;
         const swipeAngle = Math.atan2(y - prevY, x - prevX);
         this.performClickSlash(x, y, swipeAngle);
       }
@@ -617,7 +617,7 @@ export class GameEngine {
   }
 
   public getComboMultiplier(): number {
-    return 1 + Math.min(0.5, this.comboCount * 0.01);
+    return 1 + Math.min(0.25, this.comboCount * 0.005);
   }
 
   public isFeverActive(): boolean {
@@ -718,30 +718,30 @@ export class GameEngine {
         this.monster.weakSpot = null;
         this.state.stats.weakSpotsHit += 1;
         const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
-        this.weakSpotCooldown = radarActive ? 0.3 : 1.7 + Math.random() * 1.1;
+        this.weakSpotCooldown = radarActive ? 0.5 : 2.6 + Math.random() * 1.4;
       }
     }
 
-    const isCrit = hitWeakSpot || isFinisher || Math.random() < this.getCritChance();
+    const isCrit = hitWeakSpot || Math.random() < this.getCritChance();
     if (isCrit) {
       this.state.stats.totalCrits += 1;
     }
 
     // Charge Blade Fever when not already in Fever!
     if (this.feverRemaining <= 0) {
-      const gain = hitWeakSpot ? 24 : isFinisher ? 10 : isCrit ? 8 : 5;
+      const gain = hitWeakSpot ? 14 : isFinisher ? 6 : isCrit ? 5 : 2.5;
       this.feverCharge = Math.min(100, this.feverCharge + gain);
       if (this.feverCharge >= 100) {
         this.feverCharge = 0;
         this.feverRemaining = this.feverMaxDuration;
         this.shakeIntensity = Math.max(this.shakeIntensity, 12);
         sound.playFeverTrigger();
-        this.showBanner('BLADE FEVER!!', '2X DAMAGE + TWIN OVERDRIVE SLASHES', '#72ff1d', 1.9);
+        this.showBanner('BLADE FEVER', '1.45X DAMAGE + TWIN OVERDRIVE SLASHES', '#d8d2c2', 1.7);
       }
     }
 
-    const feverMult = this.feverRemaining > 0 ? 2.0 : 1.0;
-    const finisherMult = isFinisher ? 1.85 : 1.0;
+    const feverMult = this.feverRemaining > 0 ? 1.45 : 1.0;
+    const finisherMult = isFinisher ? 1.45 : 1.0;
 
     let dmg = this.getSlashDamage() * this.getComboMultiplier() * feverMult * finisherMult;
     if (isCrit) {
@@ -1694,7 +1694,7 @@ export class GameEngine {
         const ox = this.monster.x + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
         const oy = this.monster.y + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
         const ang = Math.random() * Math.PI * 2;
-        const dmg = Math.max(1, Math.round(this.getSlashDamage()));
+        const dmg = Math.max(1, Math.round(this.getSlashDamage() * 0.65));
         this.slashArcs.push({
           x: ox,
           y: oy,

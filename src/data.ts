@@ -24,8 +24,8 @@ export const SWORD_SKINS: SwordSkinDef[] = [
     slashColor: '#e2e8f0',
     slashGlow: '#38bdf8',
     bonusType: 'slashDmg',
-    bonusValue: 0.1,
-    bonusLabel: '+10% Slash Damage',
+    bonusValue: 0.05,
+    bonusLabel: '+5% Slash Damage',
   },
   {
     id: 'knight_broadsword',
@@ -237,10 +237,10 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     costMult: 6.4,
     cooldown: 28,
     duration: 0,
-    color: '#38bdf8',
-    getEffectValue: (lvl) => 45 + (lvl - 1) * 28,
+    color: '#cbd5e1',
+    getEffectValue: (lvl) => 16 + (lvl - 1) * 9,
     getDescription: (lvl) =>
-      `Auto-calls a colossal sky-blade dealing ${45 + (Math.max(1, lvl) - 1) * 28}x Slash Damage.`,
+      `Auto-calls a colossal sky-blade dealing ${16 + (Math.max(1, lvl) - 1) * 9}x Slash Damage.`,
   },
   {
     id: 'phantom_flurry',
@@ -249,12 +249,12 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     unlockSwordLevel: 25,
     baseCost: 1100,
     costMult: 6.8,
-    cooldown: 45,
-    duration: 18,
-    color: '#a855f7',
-    getEffectValue: (lvl) => 8 + (lvl - 1) * 3,
+    cooldown: 46,
+    duration: 14,
+    color: '#cbd5e1',
+    getEffectValue: (lvl) => 4 + (lvl - 1) * 1.5,
     getDescription: (lvl) =>
-      `Auto-unleashes ${8 + (Math.max(1, lvl) - 1) * 3} phantom sword slashes/sec for 18s.`,
+      `Auto-unleashes ${4 + (Math.max(1, lvl) - 1) * 1.5} phantom slashes/sec for 14s.`,
   },
   {
     id: 'keen_edge',
@@ -264,11 +264,11 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     baseCost: 8500,
     costMult: 7.2,
     cooldown: 52,
-    duration: 20,
-    color: '#10b981',
-    getEffectValue: (lvl) => Math.min(0.85, 0.4 + (lvl - 1) * 0.06),
+    duration: 18,
+    color: '#cbd5e1',
+    getEffectValue: (lvl) => Math.min(0.65, 0.25 + (lvl - 1) * 0.05),
     getDescription: (lvl) =>
-      `Auto-grants +${Math.round(Math.min(0.85, 0.4 + (Math.max(1, lvl) - 1) * 0.06) * 100)}% Crit Slash Chance for 20s.`,
+      `Auto-grants +${Math.round(Math.min(0.65, 0.25 + (Math.max(1, lvl) - 1) * 0.05) * 100)}% Crit Slash Chance for 18s.`,
   },
   {
     id: 'golden_plunder',
@@ -278,25 +278,25 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     baseCost: 75000,
     costMult: 7.5,
     cooldown: 60,
-    duration: 20,
-    color: '#f59e0b',
-    getEffectValue: (lvl) => 0.12 + (lvl - 1) * 0.05,
+    duration: 18,
+    color: '#d4be8d',
+    getEffectValue: (lvl) => 0.1 + (lvl - 1) * 0.04,
     getDescription: (lvl) =>
-      `Every slash shakes loose +${Math.round((0.12 + (Math.max(1, lvl) - 1) * 0.05) * 100)}% monster gold for 20s.`,
+      `Every slash shakes loose +${Math.round((0.1 + (Math.max(1, lvl) - 1) * 0.04) * 100)}% monster gold for 18s.`,
   },
   {
     id: 'berserker_blade',
-    name: 'Crimson Overdrive',
+    name: 'Iron Overdrive',
     hotkey: '5',
     unlockSwordLevel: 130,
     baseCost: 720000,
     costMult: 7.8,
     cooldown: 68,
-    duration: 20,
-    color: '#ef4444',
-    getEffectValue: (lvl) => 1.8 + (lvl - 1) * 0.75,
+    duration: 16,
+    color: '#cbd5e1',
+    getEffectValue: (lvl) => 0.85 + (lvl - 1) * 0.35,
     getDescription: (lvl) =>
-      `Auto-boosts Slash Damage by +${Math.round((1.8 + (Math.max(1, lvl) - 1) * 0.75) * 100)}% for 20s.`,
+      `Auto-boosts Slash Damage by +${Math.round((0.85 + (Math.max(1, lvl) - 1) * 0.35) * 100)}% for 16s.`,
   },
   {
     id: 'weakpoint_radar',
@@ -306,11 +306,11 @@ export const ACTIVE_SKILLS: ActiveSkillDef[] = [
     baseCost: 7500000,
     costMult: 8.2,
     cooldown: 72,
-    duration: 16,
-    color: '#ec4899',
-    getEffectValue: (lvl) => 2.2 + (lvl - 1) * 0.55,
+    duration: 15,
+    color: '#cbd5e1',
+    getEffectValue: (lvl) => 1.5 + (lvl - 1) * 0.3,
     getDescription: (lvl) =>
-      `Auto-exposes Weak Spots and amplifies Weak Spot damage by x${(2.2 + (Math.max(1, lvl) - 1) * 0.55).toFixed(1)} for 16s.`,
+      `Auto-exposes Weak Spots and amplifies Weak Spot damage by x${(1.5 + (Math.max(1, lvl) - 1) * 0.3).toFixed(1)} for 15s.`,
   },
 ];
 
@@ -503,7 +503,7 @@ const RAW_SPIRITS: Array<{
 export const SPIRIT_BLADES: SpiritBladeDef[] = RAW_SPIRITS.map((raw, idx) => {
   // Steep exponential Tap Titans cost scaling across 16 tiers!
   const baseCost = Math.round(55 * Math.pow(8.4, idx));
-  const baseDps = Math.max(7, Math.round(6.5 * Math.pow(5.42, idx)));
+  const baseDps = Math.max(2, Math.round(2.4 * Math.pow(4.85, idx)));
   return {
     ...raw,
     baseCost,
@@ -925,15 +925,15 @@ export function pickMonsterIdentity(
   };
 }
 
-// Sword Mastery milestone multiplier (like Tap Titans' x2 / x3 every 25 sword levels!)
+// Sword Mastery milestone multiplier (tempered every 25 sword levels!)
 export function getSwordMasteryMultiplier(swordLevel: number): number {
   let mult = 1;
   const tiers25 = Math.floor(swordLevel / 25);
   for (let i = 1; i <= tiers25; i++) {
     if (i % 4 === 0) {
-      mult *= 3; // Level 100, 200, 300... gives 3x!
+      mult *= 2; // Level 100, 200, 300... gives 2x!
     } else {
-      mult *= 2; // Level 25, 50, 75... gives 2x!
+      mult *= 1.5; // Level 25, 50, 75... gives 1.5x!
     }
   }
   return mult;
@@ -944,7 +944,7 @@ export function getNextSwordMasteryInfo(swordLevel: number): { nextLevel: number
   const tier = nextLevel / 25;
   return {
     nextLevel,
-    mult: tier % 4 === 0 ? 3 : 2,
+    mult: tier % 4 === 0 ? 2 : 1.5,
   };
 }
 
@@ -957,7 +957,7 @@ export function getSwordUpgradeCost(level: number): number {
 }
 
 export function getBaseSwordSlashDamage(level: number): number {
-  const base = (3.2 + level * 2.1) * Math.pow(1.058, Math.max(0, level - 1));
+  const base = (0.95 + level * 0.65) * Math.pow(1.038, Math.max(0, level - 1));
   return base * getSwordMasteryMultiplier(level);
 }
 
@@ -976,12 +976,12 @@ export function getSpiritPerkCost(spirit: SpiritBladeDef, perk: SpiritPerkDef): 
 
 export function getMonsterBaseHp(stage: number): number {
   // Steep Tap Titans exponential monster HP scaling!
-  if (stage <= 1) return 35;
-  const tier1 = 35 * Math.pow(1.62, Math.min(stage - 1, 19));
+  if (stage <= 1) return 45;
+  const tier1 = 45 * Math.pow(1.64, Math.min(stage - 1, 19));
   if (stage <= 20) return Math.round(tier1);
-  const tier2 = tier1 * Math.pow(1.55, Math.min(stage - 20, 30));
+  const tier2 = tier1 * Math.pow(1.56, Math.min(stage - 20, 30));
   if (stage <= 50) return Math.round(tier2);
-  return Math.round(tier2 * Math.pow(1.48, stage - 50));
+  return Math.round(tier2 * Math.pow(1.49, stage - 50));
 }
 
 export function getBossHpMultiplier(stage: number): number {

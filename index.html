@@ -6,12 +6,12 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Boss Hunter! - Pixel Mouse-Sword Clicker</title>
+    <title>Boss Hunter</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@700;800;900&family=Silkscreen:wght@400;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@500;600;700&family=Silkscreen:wght@400;700&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -20,194 +20,178 @@
     <canvas id="arena-canvas"></canvas>
     <div id="scanline-overlay" class="scanline-overlay hidden"></div>
 
-    <!-- TOP-LEFT FLOATING GLOSSY 3D JELLY BUTTONS (Rhythm Style!) -->
+    <!-- TOP-LEFT FORGED IRON UTILITY CONTROLS -->
     <div id="top-controls">
       <button
         id="mute-btn"
-        class="jelly-btn jelly-circle theme-green"
+        class="iron-btn iron-icon-btn"
         type="button"
         title="Sound On / Off (M)"
         aria-label="Toggle Sound"
       >
-        <span class="shine-dots"></span>
-        <svg id="icon-sound-on" viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+        <svg id="icon-sound-on" viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
           <path
             d="M14 25h9l12-10c2.5-2 6-.2 6 3v28c0 3.2-3.5 5-6 3L23 39h-9c-2.8 0-5-2.2-5-5v-4c0-2.8 2.2-5 5-5z"
-            fill="#ffffff"
+            fill="currentColor"
           />
           <path
             d="M47 22c3.5 3.5 5.5 8 5.5 10s-2 6.5-5.5 10"
             fill="none"
-            stroke="#ffffff"
-            stroke-width="6"
-            stroke-linecap="round"
+            stroke="currentColor"
+            stroke-width="5.5"
+            stroke-linecap="square"
           />
         </svg>
-        <svg id="icon-sound-off" class="hidden" viewBox="0 0 64 64" width="26" height="26" aria-hidden="true">
+        <svg id="icon-sound-off" class="hidden" viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
           <path
             d="M14 25h9l12-10c2.5-2 6-.2 6 3v28c0 3.2-3.5 5-6 3L23 39h-9c-2.8 0-5-2.2-5-5v-4c0-2.8 2.2-5 5-5z"
-            fill="#ffffff"
+            fill="currentColor"
           />
           <path
             d="M46 25l10 14M56 25L46 39"
             fill="none"
-            stroke="#ffffff"
-            stroke-width="6"
-            stroke-linecap="round"
+            stroke="currentColor"
+            stroke-width="5.5"
+            stroke-linecap="square"
           />
         </svg>
       </button>
 
       <button
         id="settings-btn"
-        class="jelly-btn jelly-circle theme-cyan"
+        class="iron-btn iron-icon-btn"
         type="button"
-        title="Customize Theme, Volume &amp; Pixel FX"
+        title="Settings"
         aria-label="Open Settings"
       >
-        <span class="shine-dots"></span>
-        <svg viewBox="0 0 64 64" width="25" height="25" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
           <path
             d="M28.5 10h7l1.4 5.6a17 17 0 0 1 4.2 2.4l5.5-1.7 3.5 6-4.1 4a17.5 17.5 0 0 1 0 4.8l4.1 4-3.5 6-5.5-1.7a17 17 0 0 1-4.2 2.4L35.5 54h-7l-1.4-5.6a17 17 0 0 1-4.2-2.4l-5.5 1.7-3.5-6 4.1-4a17.5 17.5 0 0 1 0-4.8l-4.1-4 3.5-6 5.5 1.7a17 17 0 0 1 4.2-2.4L28.5 10z"
-            fill="#ffffff"
-            stroke="#ffffff"
-            stroke-width="3"
-            stroke-linejoin="round"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="5"
+            stroke-linejoin="miter"
           />
-          <circle cx="32" cy="32" r="7.5" fill="#0593de" />
+          <circle cx="32" cy="32" r="6.5" fill="currentColor" />
         </svg>
       </button>
 
       <button
         id="stats-btn"
-        class="jelly-btn jelly-squircle theme-gold"
+        class="iron-btn iron-icon-btn"
         type="button"
-        title="Hunter Ledger &amp; Stats"
+        title="Hunter Ledger"
         aria-label="Hunter Stats"
       >
-        <span class="shine-dots"></span>
-        <img id="top-trophy-icon" class="pixel-icon-md" alt="" />
+        <img id="top-trophy-icon" class="pixel-icon-sm monochrome-icon" alt="" />
       </button>
 
       <button
         id="home-btn"
-        class="jelly-btn jelly-squircle theme-berry"
+        class="iron-btn iron-icon-btn"
         type="button"
         title="Title Screen"
         aria-label="Open Title Screen"
       >
-        <span class="shine-dots"></span>
-        <svg viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
           <path
-            d="M12 31L32 14l20 17v19a4 4 0 0 1-4 4H38V40H26v14H16a4 4 0 0 1-4-4V31z"
-            fill="#ffffff"
+            d="M12 31L32 14l20 17v19H38V39H26v11H12V31z"
+            fill="currentColor"
           />
         </svg>
       </button>
     </div>
 
-    <!-- MAIN IN-GAME FLOATING UI LAYOUT -->
+    <!-- MAIN IN-GAME HUD LAYOUT -->
     <div id="hud-layout">
-      <!-- LEFT / TOP OPEN PIXEL STAGE OVERLAYS -->
+      <!-- LEFT / STAGE HUD -->
       <section class="stage-overlay-zone">
-        <!-- Top-Center Boss Stage & Glossy Jelly HP Shell -->
-        <header class="boss-hud-shell">
+        <!-- Top-Center Forged Iron Boss Plate -->
+        <header class="boss-hud-plate">
           <div class="stage-row">
             <div class="stage-pills">
-              <span id="stage-curr" class="pill-tag stage-pill">STAGE 1</span>
+              <span id="stage-curr" class="iron-tag stage-tag">STAGE 1</span>
               <span id="biome-label" class="biome-chip">Whispering Wilds</span>
             </div>
 
             <div class="stage-right-group">
-              <span id="wave-badge" class="wave-pill">1 / 5</span>
+              <span id="wave-badge" class="wave-tag">1 / 5</span>
               <button
                 id="boss-toggle-btn"
-                class="jelly-pill-sm theme-crimson boss-fight-btn hidden"
+                class="iron-btn iron-btn-xs state-danger boss-fight-btn hidden"
                 type="button"
               >
-                <span class="shine-dots mini"></span>
-                <span id="boss-toggle-label">FIGHT BOSS!</span>
+                <span id="boss-toggle-label">FIGHT BOSS</span>
               </button>
             </div>
           </div>
 
           <div class="monster-name-row">
-            <h2 id="monster-name" class="monster-bubble-name">Mossback Hulker</h2>
+            <h2 id="monster-name" class="monster-plate-name">Mossback Hulker</h2>
             <span id="monster-epithet" class="monster-sub">Whispering Wilds Lv.1</span>
           </div>
 
-          <!-- Glossy 3D Candy HP Well -->
-          <div class="hp-well" id="hp-bar-outer">
-            <div class="hp-jelly-fill" id="hp-bar-fill">
-              <span class="hp-gloss"></span>
-            </div>
-            <span class="hp-pixel-text" id="hp-bar-text">22 / 22 HP</span>
+          <!-- Forged HP Bar -->
+          <div class="hp-trough" id="hp-bar-outer">
+            <div class="hp-fill" id="hp-bar-fill"></div>
+            <span class="hp-pixel-text" id="hp-bar-text">45 / 45 HP</span>
           </div>
 
           <!-- Timed Boss Countdown Bar -->
           <div class="boss-timer-row hidden" id="boss-timer-wrap">
-            <div class="timer-well">
-              <div class="timer-jelly-fill" id="boss-timer-fill"></div>
+            <div class="timer-trough">
+              <div class="timer-fill" id="boss-timer-fill"></div>
             </div>
-            <span class="timer-pixel-label" id="boss-timer-label">30.0s</span>
+            <span class="timer-pixel-label" id="boss-timer-label">30.0S</span>
           </div>
 
-          <!-- Blade Fever Overdrive Gauge + Live Slash Combo Badge -->
+          <!-- Blade Fever Gauge + Slash Combo -->
           <div class="fever-row" id="fever-row">
             <span class="fever-tag" id="fever-tag">FEVER</span>
-            <div class="fever-well" id="fever-well">
-              <div class="fever-jelly-fill" id="fever-fill"></div>
+            <div class="fever-trough" id="fever-well">
+              <div class="fever-fill" id="fever-fill"></div>
             </div>
-            <span class="combo-pill" id="combo-pill">0 HIT</span>
+            <span class="combo-tag" id="combo-pill">0 HIT</span>
           </div>
         </header>
 
-        <!-- Bottom-Center Floating Glossy 6-Skill Keycap Tray -->
+        <!-- Bottom-Center Minimal Forged Skill Bar -->
         <div class="arena-bottom-tray">
-          <div class="slash-callout">
-            <span class="shield-pill">CHASE &amp; SLASH</span>
-            <span>Track jumping Bosses with your sword / Every 5th hit = <strong>Whirlwind Finisher!</strong></span>
-          </div>
-          <div class="skill-tray-shell" id="skill-dock"></div>
+          <div class="skill-rack" id="skill-dock"></div>
         </div>
       </section>
 
-      <!-- RIGHT / BOTTOM SCULPTED 3D RHYTHM SHELL: HUNTER FORGE -->
-      <aside class="forge-shell">
+      <!-- RIGHT PANEL: FORGED ARMORY & UPGRADE LEDGER -->
+      <aside class="forge-panel">
         <div class="forge-header">
           <div class="forge-title-row">
-            <div>
-              <span class="pill-tag mini-pill">HUNTER FORGE</span>
-              <h1 class="forge-heading">Boss <span>Hunter!</span></h1>
-            </div>
+            <h1 class="forge-heading">BOSS HUNTER</h1>
             <div class="mult-group" id="buy-mode-bar" role="group" aria-label="Buy Multiplier">
-              <button class="mult-chip jelly-pill-xs theme-gold active" data-mult="1" type="button">x1</button>
-              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="10" type="button">x10</button>
-              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="100" type="button">x100</button>
-              <button class="mult-chip jelly-pill-xs theme-slate" data-mult="max" type="button">MAX</button>
+              <button class="mult-chip iron-btn iron-btn-xs state-ready active" data-mult="1" type="button">X1</button>
+              <button class="mult-chip iron-btn iron-btn-xs state-muted" data-mult="10" type="button">X10</button>
+              <button class="mult-chip iron-btn iron-btn-xs state-muted" data-mult="100" type="button">X100</button>
+              <button class="mult-chip iron-btn iron-btn-xs state-muted" data-mult="max" type="button">MAX</button>
             </div>
           </div>
 
-          <!-- Recessed Currency Wells -->
+          <!-- Currency Strip -->
           <div class="currency-wells">
             <div class="currency-well">
-              <div class="orb-badge theme-gold">
-                <span class="shine-dots mini"></span>
-                <img id="gold-pixel-icon" class="pixel-icon-sm" alt="" />
+              <div class="icon-frame">
+                <img id="gold-pixel-icon" class="pixel-icon-sm monochrome-warm" alt="" />
               </div>
               <div class="currency-meta">
-                <span class="stat-label">GOLD BOUNTY</span>
+                <span class="stat-label">GOLD</span>
                 <strong class="currency-num gold-text" id="gold-value">0</strong>
               </div>
             </div>
 
             <div class="currency-well">
-              <div class="orb-badge theme-violet">
-                <span class="shine-dots mini"></span>
-                <img id="relic-pixel-icon" class="pixel-icon-sm" alt="" />
+              <div class="icon-frame">
+                <img id="relic-pixel-icon" class="pixel-icon-sm monochrome-icon" alt="" />
               </div>
               <div class="currency-meta">
-                <span class="stat-label">BOSS RELICS</span>
+                <span class="stat-label">RELICS</span>
                 <strong class="currency-num relic-text" id="relic-value">0</strong>
               </div>
             </div>
@@ -217,7 +201,7 @@
           <div class="stats-well-strip">
             <div class="mini-stat-box">
               <span class="stat-label">SLASH DMG</span>
-              <strong id="slash-dmg-value">1</strong>
+              <strong id="slash-dmg-value">2</strong>
             </div>
             <div class="mini-stat-box">
               <span class="stat-label">SPIRIT DPS</span>
@@ -229,122 +213,45 @@
             </div>
           </div>
 
-          <!-- 4 Colorful Glossy Candy Tabs -->
-          <nav class="candy-tab-bar" role="tablist">
-            <button class="candy-tab active theme-cyan" data-tab="blade" data-theme-col="theme-cyan" type="button">
-              <span class="shine-dots mini"></span>
-              <img id="tab-icon-blade" class="pixel-icon-xs" alt="" />
-              <span>Blade</span>
+          <!-- 4 Muted Forged Tabs -->
+          <nav class="forge-tab-bar" role="tablist">
+            <button class="forge-tab active" data-tab="blade" type="button">
+              <img id="tab-icon-blade" class="pixel-icon-xs monochrome-icon" alt="" />
+              <span>BLADE</span>
             </button>
-            <button class="candy-tab theme-slate" data-tab="spirits" data-theme-col="theme-violet" type="button">
-              <span class="shine-dots mini"></span>
-              <img id="tab-icon-spirits" class="pixel-icon-xs" alt="" />
-              <span>Spirits</span>
+            <button class="forge-tab" data-tab="spirits" type="button">
+              <img id="tab-icon-spirits" class="pixel-icon-xs monochrome-icon" alt="" />
+              <span>SPIRITS</span>
             </button>
-            <button class="candy-tab theme-slate" data-tab="armory" data-theme-col="theme-gold" type="button">
-              <span class="shine-dots mini"></span>
-              <img id="tab-icon-armory" class="pixel-icon-xs" alt="" />
-              <span>Armory</span>
+            <button class="forge-tab" data-tab="armory" type="button">
+              <img id="tab-icon-armory" class="pixel-icon-xs monochrome-icon" alt="" />
+              <span>ARMORY</span>
             </button>
-            <button class="candy-tab theme-slate" data-tab="relics" data-theme-col="theme-berry" type="button">
-              <span class="shine-dots mini"></span>
-              <img id="tab-icon-relics" class="pixel-icon-xs" alt="" />
-              <span>Relics</span>
+            <button class="forge-tab" data-tab="relics" type="button">
+              <img id="tab-icon-relics" class="pixel-icon-xs monochrome-icon" alt="" />
+              <span>RELICS</span>
             </button>
           </nav>
         </div>
 
-        <!-- Scrollable Recessed Upgrade Cards -->
+        <!-- Scrollable Upgrade Ledger -->
         <div class="upgrade-scroll" id="upgrade-list"></div>
       </aside>
     </div>
 
-    <!-- RHYTHM-STYLE CLEAN HOME / TITLE OVERLAY -->
+    <!-- MINIMAL HOME OVERLAY: TITLE + BIG PLAY BUTTON ONLY -->
     <div id="home-screen" class="overlay-screen hidden">
-      <div class="menu-shell home-shell">
-        <div class="hero-header">
-          <div class="pill-tag">16-BIT MOUSE-SWORD BOSS CLICKER</div>
-          <h1 class="logo-title">Boss <span>Hunter!</span></h1>
-          <p class="subtitle">
-            No little hero - <strong>your mouse IS the pixel sword</strong>. Click or whip to cleave Titans!
-          </p>
-        </div>
-
-        <div class="controls-banner">
-          <div class="key-bars-demo">
-            <div class="demo-lane">
-              <div class="demo-bar theme-cyan"></div>
-              <kbd class="theme-cyan">1</kbd>
-            </div>
-            <div class="demo-lane">
-              <div class="demo-bar theme-violet"></div>
-              <kbd class="theme-violet">2</kbd>
-            </div>
-            <div class="demo-lane">
-              <div class="demo-bar theme-green"></div>
-              <kbd class="theme-green">3</kbd>
-            </div>
-            <div class="demo-lane">
-              <div class="demo-bar theme-gold"></div>
-              <kbd class="theme-gold">4</kbd>
-            </div>
-            <div class="demo-lane">
-              <div class="demo-bar theme-crimson"></div>
-              <kbd class="theme-crimson">5</kbd>
-            </div>
-            <div class="demo-lane">
-              <div class="demo-bar theme-berry"></div>
-              <kbd class="theme-berry">6</kbd>
-            </div>
-          </div>
-
-          <div class="antispam-callout">
-            <span class="shield-pill">Precision Weak Spots</span>
-            <p>
-              Point your pixel sword tip onto glowing <strong>Weak Spot Reticles</strong> and click to shatter Boss armor for massive Crits &amp; Gold!
-            </p>
-          </div>
-        </div>
-
-        <!-- Signature Rhythm Action Row: [Circle Gear Settings] [  Hunt!  ] -->
-        <div class="ui1-action-row">
-          <button
-            id="btn-settings-home"
-            class="jelly-btn jelly-circle theme-cyan"
-            type="button"
-            title="Settings"
-            aria-label="Settings"
-          >
-            <span class="shine-dots"></span>
-            <svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
-              <path
-                d="M28.5 10h7l1.4 5.6a17 17 0 0 1 4.2 2.4l5.5-1.7 3.5 6-4.1 4a17.5 17.5 0 0 1 0 4.8l4.1 4-3.5 6-5.5-1.7a17 17 0 0 1-4.2 2.4L35.5 54h-7l-1.4-5.6a17 17 0 0 1-4.2-2.4l-5.5 1.7-3.5-6 4.1-4a17.5 17.5 0 0 1 0-4.8l-4.1-4 3.5-6 5.5 1.7a17 17 0 0 1 4.2-2.4L28.5 10z"
-                fill="#ffffff"
-                stroke="#ffffff"
-                stroke-width="3"
-                stroke-linejoin="round"
-              />
-              <circle cx="32" cy="32" r="7.5" fill="#0593de" />
-            </svg>
-          </button>
-
-          <button id="btn-start-hunt" class="jelly-btn jelly-wide theme-green" type="button">
-            <span class="shine-dots"></span>
-            <span class="btn-label">Hunt!</span>
-          </button>
-        </div>
-
-        <div class="home-footer-bar">
-          <span class="creo-pill">12 Pixel Swords</span>
-          <span>16 Spirit Blades &bull; 9 Boss Archetypes &bull; Prestige Relics</span>
-          <span id="home-record-tag" class="record-tag">Stage 1</span>
-        </div>
+      <div class="home-monolith">
+        <h1 class="home-logo">BOSS HUNTER</h1>
+        <button id="btn-start-hunt" class="iron-btn big-play-btn state-ready" type="button">
+          PLAY
+        </button>
       </div>
     </div>
 
     <!-- DYNAMIC MODAL OVERLAY (SETTINGS / STATS / PRESTIGE / OFFLINE) -->
     <div class="overlay-screen modal-overlay hidden" id="modal-backdrop">
-      <div class="modal-shell" id="modal-card"></div>
+      <div class="modal-plate" id="modal-card"></div>
     </div>
 
     <!-- ZERO-LATENCY PIXEL-ART LITTLE SWORD MOUSE CURSOR -->

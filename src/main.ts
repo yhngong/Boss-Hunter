@@ -28,7 +28,7 @@ const cursorCanvas = document.getElementById('cursor-canvas') as HTMLCanvasEleme
 const scanlineOverlayEl = document.getElementById('scanline-overlay')!;
 const renderer = new GameRenderer(engine, arenaCanvas, cursorCanvas);
 
-// Top-left Rhythm jelly buttons
+// Top-left Forged Iron utility buttons
 const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
 const iconSoundOn = document.getElementById('icon-sound-on')!;
 const iconSoundOff = document.getElementById('icon-sound-off')!;
@@ -56,7 +56,7 @@ const feverWellEl = document.getElementById('fever-well')!;
 const feverFillEl = document.getElementById('fever-fill')!;
 const comboPillEl = document.getElementById('combo-pill')!;
 
-// Skill Dock & Forge Shell
+// Skill Dock & Forge Panel
 const skillDockEl = document.getElementById('skill-dock')!;
 const goldValueEl = document.getElementById('gold-value')!;
 const relicValueEl = document.getElementById('relic-value')!;
@@ -69,8 +69,6 @@ const upgradeListEl = document.getElementById('upgrade-list')!;
 
 // Home & Modals
 const homeScreenEl = document.getElementById('home-screen')!;
-const homeRecordTagEl = document.getElementById('home-record-tag')!;
-const btnSettingsHome = document.getElementById('btn-settings-home')!;
 const btnStartHunt = document.getElementById('btn-start-hunt')!;
 const modalBackdropEl = document.getElementById('modal-backdrop')!;
 const modalCardEl = document.getElementById('modal-card')!;
@@ -84,14 +82,7 @@ const modalCardEl = document.getElementById('modal-card')!;
 (document.getElementById('tab-icon-armory') as HTMLImageElement).src = getPixelUiIconUrl('armory');
 (document.getElementById('tab-icon-relics') as HTMLImageElement).src = getPixelUiIconUrl('trophy');
 
-const SKILL_CANDY_THEMES: Record<SkillId, string> = {
-  heavenly_cleave: 'theme-cyan',
-  phantom_flurry: 'theme-violet',
-  keen_edge: 'theme-green',
-  golden_plunder: 'theme-gold',
-  berserker_blade: 'theme-crimson',
-  weakpoint_radar: 'theme-berry',
-};
+type IronState = 'state-ready' | 'state-accent' | 'state-muted' | 'state-danger';
 
 let activeTab: TabId = 'blade';
 let buyMode: BuyMode = 1;
@@ -103,13 +94,11 @@ function applyThemeAndScanlines(): void {
 }
 applyThemeAndScanlines();
 
-// Show Rhythm-style Home Screen on brand-new launch!
 if (engine.state.stats.totalSlashes === 0) {
   openHomeScreen();
 }
 
 function openHomeScreen(): void {
-  homeRecordTagEl.textContent = `Best: Stage ${engine.state.highestStage}`;
   homeScreenEl.classList.remove('hidden');
 }
 
@@ -120,10 +109,6 @@ function closeHomeScreen(): void {
 btnStartHunt.addEventListener('click', () => {
   engine.triggerCursorSwing(true);
   closeHomeScreen();
-});
-
-btnSettingsHome.addEventListener('click', () => {
-  openSettingsModal();
 });
 
 homeBtn.addEventListener('click', () => {
@@ -214,7 +199,7 @@ window.addEventListener('resize', () => renderer.resize());
 window.addEventListener('beforeunload', () => engine.saveState());
 
 // ============================================================================
-// TOP CONTROLS, CANDY TABS & MULTIPLIER CHIPS
+// TOP CONTROLS, FORGED TABS & MULTIPLIER CHIPS
 // ============================================================================
 
 bossToggleBtn.addEventListener('click', () => {
@@ -229,8 +214,7 @@ function syncMuteButton(): void {
   const muted = engine.state.muted;
   iconSoundOn.classList.toggle('hidden', muted);
   iconSoundOff.classList.toggle('hidden', !muted);
-  muteBtn.classList.toggle('theme-green', !muted);
-  muteBtn.classList.toggle('theme-berry', muted);
+  muteBtn.classList.toggle('is-muted', muted);
 }
 syncMuteButton();
 
@@ -249,18 +233,14 @@ modalBackdropEl.addEventListener('click', (e) => {
   if (e.target === modalBackdropEl) closeModal();
 });
 
-document.querySelectorAll<HTMLButtonElement>('.candy-tab').forEach((btn) => {
+document.querySelectorAll<HTMLButtonElement>('.forge-tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.tab as TabId;
     if (!tab || tab === activeTab) return;
     activeTab = tab;
 
-    document.querySelectorAll<HTMLButtonElement>('.candy-tab').forEach((b) => {
-      const col = b.dataset.themeCol || 'theme-cyan';
-      const isSelected = b === btn;
-      b.classList.toggle('active', isSelected);
-      b.classList.remove(col, 'theme-slate');
-      b.classList.add(isSelected ? col : 'theme-slate');
+    document.querySelectorAll<HTMLButtonElement>('.forge-tab').forEach((b) => {
+      b.classList.toggle('active', b === btn);
     });
 
     buyModeBarEl.classList.toggle('hidden', activeTab === 'armory' || activeTab === 'relics');
@@ -275,48 +255,41 @@ document.querySelectorAll<HTMLButtonElement>('.mult-chip').forEach((btn) => {
     document.querySelectorAll<HTMLButtonElement>('.mult-chip').forEach((b) => {
       const sel = b === btn;
       b.classList.toggle('active', sel);
-      b.classList.toggle('theme-gold', sel);
-      b.classList.toggle('theme-slate', !sel);
+      b.classList.toggle('state-ready', sel);
+      b.classList.toggle('state-muted', !sel);
     });
     refreshLiveUpgradeValues();
   });
 });
 
 // ============================================================================
-// PERSISTENT 6-SKILL RHYTHM KEYCAP TRAY
+// PERSISTENT 6-SKILL FORGED IRON RACK
 // ============================================================================
 
-const skillSlotEls = new Map<
-  SkillId,
-  { btn: HTMLButtonElement; status: HTMLSpanElement; theme: string }
->();
+const skillSlotEls = new Map<SkillId, { btn: HTMLButtonElement; status: HTMLSpanElement }>();
 
 function initSkillDock(): void {
   skillDockEl.innerHTML = '';
   for (const sk of ACTIVE_SKILLS) {
-    const theme = SKILL_CANDY_THEMES[sk.id];
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'jelly-btn skill-slot theme-slate';
+    btn.className = 'iron-btn skill-slot state-muted';
     btn.title = `${sk.name} [${sk.hotkey}]`;
-
-    const shine = document.createElement('span');
-    shine.className = 'shine-dots mini';
 
     const hk = document.createElement('span');
     hk.className = 'skill-hotkey-cap';
     hk.textContent = sk.hotkey;
 
     const iconImg = document.createElement('img');
-    iconImg.className = 'pixel-icon-sm';
+    iconImg.className = 'pixel-icon-sm monochrome-icon';
     iconImg.src = getPixelUiIconUrl(sk.id);
     iconImg.alt = '';
 
     const status = document.createElement('span');
     status.className = 'skill-status-tag';
-    status.textContent = `LV.${sk.unlockSwordLevel}`;
+    status.textContent = `L.${sk.unlockSwordLevel}`;
 
-    btn.append(shine, hk, iconImg, status);
+    btn.append(hk, iconImg, status);
     btn.addEventListener('click', () => {
       if (engine.activateSkill(sk.id)) {
         updateSkillDock();
@@ -324,7 +297,7 @@ function initSkillDock(): void {
     });
 
     skillDockEl.appendChild(btn);
-    skillSlotEls.set(sk.id, { btn, status, theme });
+    skillSlotEls.set(sk.id, { btn, status });
   }
 }
 
@@ -334,22 +307,21 @@ function updateSkillDock(): void {
     if (!refs) continue;
     const st = engine.state.skills[sk.id];
 
-    refs.btn.classList.remove(refs.theme, 'theme-slate', 'active-buff');
+    refs.btn.classList.remove('state-ready', 'state-accent', 'state-muted', 'active-buff');
     if (st.level <= 0) {
-      refs.btn.classList.add('theme-slate');
+      refs.btn.classList.add('state-muted');
       refs.btn.disabled = true;
       refs.status.textContent =
         engine.state.swordLevel >= sk.unlockSwordLevel ? 'BUY' : `L.${sk.unlockSwordLevel}`;
     } else if (st.activeRemaining > 0) {
-      refs.btn.classList.add(refs.theme, 'active-buff');
+      refs.btn.classList.add('active-buff');
       refs.btn.disabled = false;
       refs.status.textContent = `${Math.ceil(st.activeRemaining)}S`;
     } else if (st.cooldownRemaining > 0) {
-      refs.btn.classList.add('theme-slate');
+      refs.btn.classList.add('state-muted');
       refs.btn.disabled = true;
       refs.status.textContent = formatTime(st.cooldownRemaining);
     } else {
-      refs.btn.classList.add(refs.theme);
       refs.btn.disabled = false;
       refs.status.textContent = 'AUTO';
     }
@@ -357,24 +329,21 @@ function updateSkillDock(): void {
 }
 
 // ============================================================================
-// PERSISTENT UPGRADE CARDS WITH 3D JELLY BUTTONS
+// PERSISTENT UPGRADE CARDS WITH FORGED IRON BUTTONS
 // ============================================================================
 
 type DynamicUpdater = () => void;
 let liveCardUpdaters: DynamicUpdater[] = [];
 let lastRenderedVisibleSpiritCount = -1;
 
-function makeJellyBuyButton(): {
+function makeIronBuyButton(): {
   btn: HTMLButtonElement;
   top: HTMLSpanElement;
   cost: HTMLSpanElement;
 } {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'jelly-btn buy-jelly-btn theme-green';
-
-  const shine = document.createElement('span');
-  shine.className = 'shine-dots mini';
+  btn.className = 'iron-btn buy-iron-btn state-ready';
 
   const top = document.createElement('span');
   top.className = 'btn-top';
@@ -382,21 +351,13 @@ function makeJellyBuyButton(): {
   const cost = document.createElement('span');
   cost.className = 'btn-cost';
 
-  btn.append(shine, top, cost);
+  btn.append(top, cost);
   return { btn, top, cost };
 }
 
-function setJellyButtonTheme(btn: HTMLButtonElement, activeTheme: string, enabled: boolean): void {
-  btn.classList.remove(
-    'theme-green',
-    'theme-cyan',
-    'theme-gold',
-    'theme-berry',
-    'theme-violet',
-    'theme-crimson',
-    'theme-slate'
-  );
-  btn.classList.add(enabled ? activeTheme : 'theme-slate');
+function setIronButtonState(btn: HTMLButtonElement, activeState: IronState, enabled: boolean): void {
+  btn.classList.remove('state-ready', 'state-accent', 'state-muted', 'state-danger');
+  btn.classList.add(enabled ? activeState : 'state-muted');
   btn.disabled = !enabled;
 }
 
@@ -454,7 +415,7 @@ function buildBladeTab(): void {
   info.append(titleRow, subEl);
   left.append(preview, info);
 
-  const { btn: buyBtn, top: btnTop, cost: btnCost } = makeJellyBuyButton();
+  const { btn: buyBtn, top: btnTop, cost: btnCost } = makeIronBuyButton();
   buyBtn.addEventListener('click', () => {
     if (engine.upgradeSword(buyMode)) {
       rebuildUpgradeList();
@@ -476,13 +437,13 @@ function buildBladeTab(): void {
     const curMult = getSwordMasteryMultiplier(engine.state.swordLevel);
     titleEl.textContent = skin.name;
     lvlEl.textContent = `LV.${engine.state.swordLevel}`;
-    subEl.textContent = `Slash ${formatNumber(engine.getSlashDamage())} / Mastery x${formatNumber(curMult)} (x${mastery.mult} @ Lv.${mastery.nextLevel})`;
+    subEl.textContent = `Slash ${formatNumber(Math.round(engine.getSlashDamage()))} / Mastery x${formatNumber(curMult, 1)} (x${mastery.mult} @ Lv.${mastery.nextLevel})`;
 
     const quote = engine.getSwordBulkBuyQuote(buyMode);
     const canAfford = engine.state.gold >= quote.cost;
     btnTop.textContent = `LVL +${quote.count}`;
     btnCost.textContent = `${formatNumber(quote.cost)} G`;
-    setJellyButtonTheme(buyBtn, 'theme-green', canAfford);
+    setIronButtonState(buyBtn, 'state-ready', canAfford);
   });
 
   // 2. Auto-Firing Blade Skills
@@ -501,7 +462,7 @@ function buildBladeTab(): void {
     const badge = document.createElement('div');
     badge.className = 'card-badge';
     const iconImg = document.createElement('img');
-    iconImg.className = 'pixel-icon-md';
+    iconImg.className = 'pixel-icon-md monochrome-icon';
     iconImg.src = getPixelUiIconUrl(sk.id);
     iconImg.alt = '';
     badge.appendChild(iconImg);
@@ -522,7 +483,7 @@ function buildBladeTab(): void {
     sInfo.append(sTitleRow, sSub);
     sLeft.append(badge, sInfo);
 
-    const { btn: sBtn, top: sBtnTop, cost: sBtnCost } = makeJellyBuyButton();
+    const { btn: sBtn, top: sBtnTop, cost: sBtnCost } = makeIronBuyButton();
     sBtn.addEventListener('click', () => {
       if (engine.buyOrUpgradeSkill(sk.id)) {
         refreshLiveUpgradeValues();
@@ -544,12 +505,12 @@ function buildBladeTab(): void {
       if (!unlockedBySword) {
         sBtnTop.textContent = 'LOCKED';
         sBtnCost.textContent = `LV.${sk.unlockSwordLevel}`;
-        setJellyButtonTheme(sBtn, 'theme-slate', false);
+        setIronButtonState(sBtn, 'state-muted', false);
       } else {
         const can = engine.state.gold >= cost;
         sBtnTop.textContent = st.level === 0 ? 'UNLOCK' : 'RANK +1';
         sBtnCost.textContent = `${formatNumber(cost)} G`;
-        setJellyButtonTheme(sBtn, SKILL_CANDY_THEMES[sk.id], can);
+        setIronButtonState(sBtn, 'state-ready', can);
       }
     });
   }
@@ -558,7 +519,7 @@ function buildBladeTab(): void {
 function buildSpiritsTab(): void {
   const note = document.createElement('div');
   note.className = 'section-heading';
-  note.textContent = 'ENCHANTED SPIRIT BLADES (PASSIVE AUTO-SLASH)';
+  note.textContent = 'SPIRIT BLADES (PASSIVE AUTO-SLASH)';
   upgradeListEl.appendChild(note);
 
   const visibleCount = getVisibleSpiritsCount();
@@ -574,9 +535,8 @@ function buildSpiritsTab(): void {
 
     const badge = document.createElement('div');
     badge.className = 'card-badge';
-    badge.style.borderColor = sp.accentColor;
     const spIcon = document.createElement('img');
-    spIcon.className = 'pixel-icon-md';
+    spIcon.className = 'pixel-icon-md monochrome-icon';
     spIcon.src = getSpiritPixelIconUrl(sp.id, sp.accentColor, sp.glowColor, i);
     spIcon.alt = '';
     badge.appendChild(spIcon);
@@ -616,7 +576,7 @@ function buildSpiritsTab(): void {
     info.append(titleRow, subEl, perkRow);
     left.append(badge, info);
 
-    const { btn: buyBtn, top: btnTop, cost: btnCost } = makeJellyBuyButton();
+    const { btn: buyBtn, top: btnTop, cost: btnCost } = makeIronBuyButton();
     buyBtn.addEventListener('click', () => {
       if (engine.upgradeSpirit(sp.id, buyMode)) {
         if (getVisibleSpiritsCount() !== lastRenderedVisibleSpiritCount) {
@@ -633,7 +593,7 @@ function buildSpiritsTab(): void {
     liveCardUpdaters.push(() => {
       const curLvl = engine.state.spiritLevels[sp.id] ?? 0;
       const dps = engine.getSingleSpiritDps(sp);
-      lvlEl.textContent = curLvl > 0 ? `LV.${curLvl}` : 'NEW';
+      lvlEl.textContent = curLvl > 0 ? `LV.${curLvl}` : 'LOCKED';
       subEl.textContent =
         curLvl > 0
           ? `${sp.title} / ${formatNumber(dps, 1)} DPS`
@@ -665,7 +625,7 @@ function buildSpiritsTab(): void {
       const can = engine.state.gold >= quote.cost;
       btnTop.textContent = curLvl === 0 && quote.count === 1 ? 'FORGE' : `LVL +${quote.count}`;
       btnCost.textContent = `${formatNumber(quote.cost)} G`;
-      setJellyButtonTheme(buyBtn, 'theme-violet', can);
+      setIronButtonState(buyBtn, 'state-ready', can);
     });
   }
 }
@@ -673,7 +633,7 @@ function buildSpiritsTab(): void {
 function buildArmoryTab(): void {
   const note = document.createElement('div');
   note.className = 'section-heading';
-  note.textContent = '12 PIXEL SWORD CURSORS (ALL UNLOCKED BONUSES STACK!)';
+  note.textContent = '12 PIXEL SWORD CURSORS (UNLOCKED BONUSES STACK)';
   upgradeListEl.appendChild(note);
 
   for (const skin of SWORD_SKINS) {
@@ -705,7 +665,7 @@ function buildArmoryTab(): void {
     info.append(titleRow, subEl);
     left.append(preview, info);
 
-    const { btn: actionBtn, top: btnTop, cost: btnSub } = makeJellyBuyButton();
+    const { btn: actionBtn, top: btnTop, cost: btnSub } = makeIronBuyButton();
     actionBtn.addEventListener('click', () => {
       if (engine.equipSwordSkin(skin.id)) {
         refreshLiveUpgradeValues();
@@ -725,22 +685,21 @@ function buildArmoryTab(): void {
         : `Unlock at Sword Lv.${skin.unlockSwordLevel} or Stage ${skin.unlockStage}`;
 
       if (!unlocked) {
+        actionBtn.style.opacity = '';
         btnTop.textContent = 'LOCKED';
         btnSub.textContent = `STG ${skin.unlockStage}`;
-        setJellyButtonTheme(actionBtn, 'theme-slate', false);
+        setIronButtonState(actionBtn, 'state-muted', false);
       } else if (equipped) {
         btnTop.textContent = 'EQUIPPED';
         btnSub.textContent = 'ACTIVE';
-        setJellyButtonTheme(actionBtn, 'theme-green', true);
+        setIronButtonState(actionBtn, 'state-accent', true);
         actionBtn.disabled = true;
         actionBtn.style.opacity = '1';
-        actionBtn.style.filter = 'none';
       } else {
         actionBtn.style.opacity = '';
-        actionBtn.style.filter = '';
         btnTop.textContent = 'EQUIP';
         btnSub.textContent = 'CURSOR';
-        setJellyButtonTheme(actionBtn, 'theme-cyan', true);
+        setIronButtonState(actionBtn, 'state-ready', true);
       }
     });
   }
@@ -756,7 +715,7 @@ function buildRelicsTab(): void {
   const pBadge = document.createElement('div');
   pBadge.className = 'card-badge';
   const pIcon = document.createElement('img');
-  pIcon.className = 'pixel-icon-md';
+  pIcon.className = 'pixel-icon-md monochrome-icon';
   pIcon.src = getPixelUiIconUrl('relic');
   pIcon.alt = '';
   pBadge.appendChild(pIcon);
@@ -771,7 +730,7 @@ function buildRelicsTab(): void {
   pInfo.append(pTitle, pSub);
   pLeft.append(pBadge, pInfo);
 
-  const { btn: pBtn, top: pBtnTop, cost: pBtnVal } = makeJellyBuyButton();
+  const { btn: pBtn, top: pBtnTop, cost: pBtnVal } = makeIronBuyButton();
   pBtn.addEventListener('click', () => {
     if (!engine.canPrestige()) return;
     openPrestigeModal();
@@ -784,11 +743,11 @@ function buildRelicsTab(): void {
     const can = engine.canPrestige();
     const pending = engine.getPendingPrestigeRelics();
     pSub.textContent = can
-      ? `Reset stage & gold to forge +${formatNumber(pending)} Boss Relics! Swords & Artifacts stay.`
+      ? `Reset stage & gold to forge +${formatNumber(pending)} Boss Relics. Swords & Artifacts stay.`
       : 'Reach Sword Lv. 80 or Stage 10 to unlock Hunt Ascension.';
-    pBtnTop.textContent = can ? 'ASCEND!' : 'LOCKED';
+    pBtnTop.textContent = can ? 'ASCEND' : 'LOCKED';
     pBtnVal.textContent = can ? `+${formatNumber(pending)} REL` : 'STG 10';
-    setJellyButtonTheme(pBtn, 'theme-berry', can);
+    setIronButtonState(pBtn, 'state-accent', can);
   });
 
   // 2. Summon Artifact Card
@@ -802,7 +761,7 @@ function buildRelicsTab(): void {
     const sBadge = document.createElement('div');
     sBadge.className = 'card-badge';
     const sIcon = document.createElement('img');
-    sIcon.className = 'pixel-icon-md';
+    sIcon.className = 'pixel-icon-md monochrome-icon';
     sIcon.src = getPixelUiIconUrl('trophy');
     sIcon.alt = '';
     sBadge.appendChild(sIcon);
@@ -814,11 +773,11 @@ function buildRelicsTab(): void {
     sTitle.textContent = `Summon Artifact (${engine.getOwnedArtifactCount()}/${ARTIFACTS.length})`;
     const sSub = document.createElement('div');
     sSub.className = 'card-sub';
-    sSub.textContent = 'Every Artifact also grants permanent +All Damage %!';
+    sSub.textContent = 'Every Artifact also grants permanent +All Damage %.';
     sInfo.append(sTitle, sSub);
     sLeft.append(sBadge, sInfo);
 
-    const { btn: sBtn, top: sBtnTop, cost: sBtnCost } = makeJellyBuyButton();
+    const { btn: sBtn, top: sBtnTop, cost: sBtnCost } = makeIronBuyButton();
     sBtnTop.textContent = 'SUMMON';
     sBtn.addEventListener('click', () => {
       if (engine.summonArtifact()) {
@@ -833,7 +792,7 @@ function buildRelicsTab(): void {
       const cost = engine.getNextArtifactSummonCost();
       const can = engine.state.relics >= cost;
       sBtnCost.textContent = `${formatNumber(cost)} REL`;
-      setJellyButtonTheme(sBtn, 'theme-gold', can);
+      setIronButtonState(sBtn, 'state-accent', can);
     });
   }
 
@@ -847,9 +806,9 @@ function buildRelicsTab(): void {
   if (ownedList.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'card-sub';
-    empty.style.padding = '8px 6px';
+    empty.style.padding = '8px 4px';
     empty.textContent =
-      'Slay Stage 5+ World Bosses or Ascend at Stage 10 to claim your first Boss Relics!';
+      'Slay Stage 5+ World Bosses or Ascend at Stage 10 to claim Boss Relics.';
     upgradeListEl.appendChild(empty);
     return;
   }
@@ -862,9 +821,8 @@ function buildRelicsTab(): void {
     left.className = 'card-left';
     const badge = document.createElement('div');
     badge.className = 'card-badge';
-    badge.style.borderColor = art.color;
     const artIcon = document.createElement('img');
-    artIcon.className = 'pixel-icon-md';
+    artIcon.className = 'pixel-icon-md monochrome-icon';
     artIcon.src = getArtifactPixelIconUrl(art.id);
     artIcon.alt = '';
     badge.appendChild(artIcon);
@@ -885,7 +843,7 @@ function buildRelicsTab(): void {
     info.append(titleRow, subEl);
     left.append(badge, info);
 
-    const { btn, top: btnTop, cost: btnCost } = makeJellyBuyButton();
+    const { btn, top: btnTop, cost: btnCost } = makeIronBuyButton();
     btn.addEventListener('click', () => {
       if (engine.upgradeArtifact(art.id)) {
         heading.textContent = `ANCIENT ARTIFACTS (+${Math.round(engine.getArtifactAllDamageBonus() * 100)}% ALL DMG)`;
@@ -905,13 +863,13 @@ function buildRelicsTab(): void {
       if (isMax) {
         btnTop.textContent = 'MAXED';
         btnCost.textContent = '-';
-        setJellyButtonTheme(btn, 'theme-slate', false);
+        setIronButtonState(btn, 'state-muted', false);
       } else {
         const nextCost = art.costFormula(lvl + 1);
         const can = engine.state.relics >= nextCost;
         btnTop.textContent = 'LVL +1';
         btnCost.textContent = `${formatNumber(nextCost)} REL`;
-        setJellyButtonTheme(btn, 'theme-violet', can);
+        setIronButtonState(btn, 'state-ready', can);
       }
     });
   }
@@ -924,7 +882,7 @@ function refreshLiveUpgradeValues(): void {
 }
 
 // ============================================================================
-// RHYTHM-STYLE SETTINGS, STATS, PRESTIGE & OFFLINE MODALS
+// FORGED IRON MODALS (SETTINGS, STATS, PRESTIGE & OFFLINE)
 // ============================================================================
 
 function closeModal(): void {
@@ -933,9 +891,8 @@ function closeModal(): void {
 }
 
 const X_ICON_SVG = `
-  <span class="shine-dots mini"></span>
-  <svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
-    <path d="M20 20L44 44M44 20L20 44" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+  <svg viewBox="0 0 64 64" width="16" height="16" aria-hidden="true">
+    <path d="M18 18L46 46M46 18L18 46" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="square"/>
   </svg>
 `;
 
@@ -946,10 +903,10 @@ function openSettingsModal(): void {
   modalCardEl.innerHTML = `
     <div class="modal-head-row">
       <div>
-        <span class="pill-tag">CUSTOMIZE</span>
-        <h2 class="bubble-heading">Settings</h2>
+        <span class="iron-tag">SYSTEM</span>
+        <h2 class="plate-heading">SETTINGS</h2>
       </div>
-      <button type="button" class="jelly-btn jelly-sm-icon theme-berry" id="modal-close-x" aria-label="Close">
+      <button type="button" class="iron-btn iron-icon-btn" id="modal-close-x" aria-label="Close">
         ${X_ICON_SVG}
       </button>
     </div>
@@ -958,11 +915,11 @@ function openSettingsModal(): void {
       <div class="settings-row">
         <span class="settings-label">UI Theme</span>
         <div class="toggle-duo">
-          <button type="button" id="theme-dark-btn" class="jelly-pill-sm ${isDark ? 'theme-green' : 'theme-slate'}">
-            Dark Slate
+          <button type="button" id="theme-dark-btn" class="iron-btn iron-btn-sm ${isDark ? 'state-ready' : 'state-muted'}">
+            DARK IRON
           </button>
-          <button type="button" id="theme-light-btn" class="jelly-pill-sm ${!isDark ? 'theme-cyan' : 'theme-slate'}">
-            Light Cloud
+          <button type="button" id="theme-light-btn" class="iron-btn iron-btn-sm ${!isDark ? 'state-ready' : 'state-muted'}">
+            LIGHT STONE
           </button>
         </div>
       </div>
@@ -971,7 +928,7 @@ function openSettingsModal(): void {
     <div class="settings-box">
       <div class="settings-row">
         <span class="settings-label">Impact Frames</span>
-        <button type="button" id="impact-frames-btn" class="jelly-pill-sm ${engine.state.impactFrames !== false ? 'theme-gold' : 'theme-slate'}">
+        <button type="button" id="impact-frames-btn" class="iron-btn iron-btn-sm ${engine.state.impactFrames !== false ? 'state-ready' : 'state-muted'}">
           ${engine.state.impactFrames !== false ? 'ON' : 'OFF'}
         </button>
       </div>
@@ -980,7 +937,7 @@ function openSettingsModal(): void {
     <div class="settings-box">
       <div class="settings-row">
         <span class="settings-label">CRT Pixel Scanlines</span>
-        <button type="button" id="scanline-toggle-btn" class="jelly-pill-sm ${engine.state.crtScanlines ? 'theme-green' : 'theme-slate'}">
+        <button type="button" id="scanline-toggle-btn" class="iron-btn iron-btn-sm ${engine.state.crtScanlines ? 'state-ready' : 'state-muted'}">
           ${engine.state.crtScanlines ? 'ON' : 'OFF'}
         </button>
       </div>
@@ -989,7 +946,7 @@ function openSettingsModal(): void {
     <div class="settings-box">
       <div class="settings-row">
         <span class="settings-label">Spirit Slash VFX</span>
-        <button type="button" id="spirit-vfx-btn" class="jelly-pill-sm ${engine.state.showSpiritSlashes ? 'theme-violet' : 'theme-slate'}">
+        <button type="button" id="spirit-vfx-btn" class="iron-btn iron-btn-sm ${engine.state.showSpiritSlashes ? 'state-ready' : 'state-muted'}">
           ${engine.state.showSpiritSlashes ? 'ON' : 'OFF'}
         </button>
       </div>
@@ -998,17 +955,14 @@ function openSettingsModal(): void {
     <div class="settings-box">
       <div class="settings-row">
         <span class="settings-label">SFX Volume</span>
-        <span id="vol-badge" class="pill-tag">${pct}%</span>
+        <span id="vol-badge" class="iron-tag">${pct}%</span>
       </div>
-      <input id="vol-slider" class="jelly-slider" type="range" min="0" max="100" step="5" value="${pct}" />
+      <input id="vol-slider" class="iron-slider" type="range" min="0" max="100" step="5" value="${pct}" />
     </div>
 
     <div class="modal-footer-row">
-      <button type="button" class="jelly-pill-sm theme-crimson" id="hard-reset-btn">Reset Save</button>
-      <button type="button" class="jelly-btn theme-green" id="settings-done-btn" style="height:48px;padding:0 28px;border-radius:18px;">
-        <span class="shine-dots mini"></span>
-        <span class="btn-label" style="font-size:22px;">Done</span>
-      </button>
+      <button type="button" class="iron-btn iron-btn-sm state-danger" id="hard-reset-btn">RESET SAVE</button>
+      <button type="button" class="iron-btn iron-btn-sm state-ready" id="settings-done-btn">DONE</button>
     </div>
   `;
 
@@ -1064,7 +1018,7 @@ function openSettingsModal(): void {
   resetBtn.addEventListener('click', () => {
     if (!resetConfirmArmed) {
       resetConfirmArmed = true;
-      resetBtn.textContent = 'Confirm Wipe?';
+      resetBtn.textContent = 'CONFIRM WIPE?';
       return;
     }
     engine.hardReset();
@@ -1081,10 +1035,10 @@ function openStatsModal(): void {
   modalCardEl.innerHTML = `
     <div class="modal-head-row">
       <div>
-        <span class="pill-tag">HUNTER LEDGER</span>
-        <h2 class="bubble-heading">Records</h2>
+        <span class="iron-tag">HUNTER LEDGER</span>
+        <h2 class="plate-heading">RECORDS</h2>
       </div>
-      <button type="button" class="jelly-btn jelly-sm-icon theme-berry" id="modal-close-x" aria-label="Close">
+      <button type="button" class="iron-btn iron-icon-btn" id="modal-close-x" aria-label="Close">
         ${X_ICON_SVG}
       </button>
     </div>
@@ -1101,10 +1055,7 @@ function openStatsModal(): void {
     </div>
 
     <div class="modal-footer-row" style="justify-content:flex-end;">
-      <button type="button" class="jelly-btn theme-green" id="stats-ok-btn" style="height:46px;padding:0 26px;border-radius:17px;">
-        <span class="shine-dots mini"></span>
-        <span class="btn-label" style="font-size:21px;">Nice!</span>
-      </button>
+      <button type="button" class="iron-btn iron-btn-sm state-ready" id="stats-ok-btn">CLOSE</button>
     </div>
   `;
   modalBackdropEl.classList.remove('hidden');
@@ -1117,30 +1068,29 @@ function openPrestigeModal(): void {
   modalCardEl.innerHTML = `
     <div class="modal-head-row">
       <div>
-        <span class="pill-tag">PRESTIGE</span>
-        <h2 class="bubble-heading">Ascend Hunt?</h2>
+        <span class="iron-tag">PRESTIGE</span>
+        <h2 class="plate-heading">ASCEND HUNT</h2>
       </div>
-      <button type="button" class="jelly-btn jelly-sm-icon theme-berry" id="modal-close-x" aria-label="Close">
+      <button type="button" class="iron-btn iron-icon-btn" id="modal-close-x" aria-label="Close">
         ${X_ICON_SVG}
       </button>
     </div>
 
     <div class="settings-box">
-      <p class="card-sub" style="font-size:13.5px;">
-        Reset your Stage, Gold, Sword Level, and Spirit Blades to claim
-        <strong style="color:#c77dff;">+${formatNumber(pending)} Boss Relics</strong>!
+      <p class="card-sub" style="font-size:13px;">
+        Reset Stage, Gold, Sword Level, and Spirit Blades to claim
+        <strong class="relic-text">+${formatNumber(pending)} Boss Relics</strong>.
       </p>
       <p class="card-sub" style="margin-top:8px;">
-        + All <b>Unlocked Pixel Sword Cursors</b> stay forever.<br/>
-        + All <b>Ancient Artifacts</b> &amp; Relics stay forever.
+        + Unlocked Pixel Sword Cursors stay forever.<br/>
+        + Ancient Artifacts &amp; Relics stay forever.
       </p>
     </div>
 
     <div class="modal-footer-row">
-      <button type="button" class="jelly-pill-sm theme-slate" id="cancel-prestige-btn">Keep Hunting</button>
-      <button type="button" class="jelly-btn theme-berry" id="confirm-prestige-btn" style="height:50px;padding:0 24px;border-radius:18px;">
-        <span class="shine-dots mini"></span>
-        <span class="btn-label" style="font-size:21px;">Ascend (+${formatNumber(pending)})</span>
+      <button type="button" class="iron-btn iron-btn-sm state-muted" id="cancel-prestige-btn">CANCEL</button>
+      <button type="button" class="iron-btn iron-btn-sm state-accent" id="confirm-prestige-btn">
+        ASCEND (+${formatNumber(pending)})
       </button>
     </div>
   `;
@@ -1164,23 +1114,20 @@ function checkOfflineModal(): void {
   modalCardEl.innerHTML = `
     <div class="modal-head-row">
       <div>
-        <span class="pill-tag">IDLE LOOT</span>
-        <h2 class="bubble-heading">Welcome Back!</h2>
+        <span class="iron-tag">IDLE LOOT</span>
+        <h2 class="plate-heading">WELCOME BACK</h2>
       </div>
     </div>
     <div class="settings-box" style="text-align:center;">
-      <p class="card-sub" style="font-size:13.5px;">
-        While away for <b>${formatTime(rep.seconds)}</b>, your Spirit Blades cleaved monsters for:
+      <p class="card-sub" style="font-size:13px;">
+        While away for <b>${formatTime(rep.seconds)}</b>, your Spirit Blades collected:
       </p>
-      <div style="margin-top:10px;font-family:'Silkscreen',monospace;font-size:20px;color:#ffe44d;">
+      <div class="gold-text" style="margin-top:10px;font-family:'Silkscreen',monospace;font-size:18px;">
         +${formatNumber(rep.gold)} GOLD
       </div>
     </div>
     <div class="modal-footer-row" style="justify-content:center;">
-      <button type="button" class="jelly-btn theme-green" id="claim-offline-btn" style="height:50px;padding:0 30px;border-radius:18px;">
-        <span class="shine-dots mini"></span>
-        <span class="btn-label" style="font-size:22px;">Claim!</span>
-      </button>
+      <button type="button" class="iron-btn iron-btn-sm state-ready" id="claim-offline-btn">CLAIM</button>
     </div>
   `;
   modalBackdropEl.classList.remove('hidden');
@@ -1213,21 +1160,21 @@ function updateFastHud(): void {
     bossTimerFillEl.style.width = `${ratio * 100}%`;
     bossTimerLabelEl.textContent = `${engine.bossTimer.toFixed(1)}S`;
 
-    bossToggleBtn.classList.remove('hidden', 'theme-crimson');
-    bossToggleBtn.classList.add('theme-slate');
+    bossToggleBtn.classList.remove('hidden', 'state-danger');
+    bossToggleBtn.classList.add('state-muted');
     bossToggleLabelEl.textContent = 'LEAVE BOSS';
   } else {
     waveBadgeEl.textContent = m.isMimic
-      ? 'MIMIC!'
+      ? 'MIMIC'
       : `${Math.min(waves, engine.state.waveInStage)} / ${waves}`;
     waveBadgeEl.classList.remove('boss-mode');
     hpBarOuterEl.classList.remove('boss-hp');
     bossTimerWrapEl.classList.add('hidden');
 
     if (engine.state.farmingMode) {
-      bossToggleBtn.classList.remove('hidden', 'theme-slate');
-      bossToggleBtn.classList.add('theme-crimson');
-      bossToggleLabelEl.textContent = 'FIGHT BOSS!';
+      bossToggleBtn.classList.remove('hidden', 'state-muted');
+      bossToggleBtn.classList.add('state-danger');
+      bossToggleLabelEl.textContent = 'FIGHT BOSS';
     } else {
       bossToggleBtn.classList.add('hidden');
     }
@@ -1237,9 +1184,8 @@ function updateFastHud(): void {
   hpBarFillEl.style.width = `${hpPct}%`;
   hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
 
-  // Live Blade Fever Overdrive Gauge & Slash Combo Pill!
   if (engine.isFeverActive()) {
-    feverTagEl.textContent = 'FEVER 2X!';
+    feverTagEl.textContent = 'FEVER!';
     feverTagEl.classList.add('fever-active');
     feverWellEl.classList.add('fever-active');
     const fPct = Math.max(0, Math.min(100, (engine.feverRemaining / engine.feverMaxDuration) * 100));
@@ -1252,8 +1198,8 @@ function updateFastHud(): void {
   }
 
   if (engine.comboCount >= 2) {
-    const bonusPct = Math.min(50, engine.comboCount);
-    comboPillEl.textContent = `${engine.comboCount} HIT +${bonusPct}%`;
+    const bonusPct = Math.min(25, Math.floor(engine.comboCount * 0.5));
+    comboPillEl.textContent = bonusPct > 0 ? `${engine.comboCount} HIT +${bonusPct}%` : `${engine.comboCount} HIT`;
     comboPillEl.classList.add('hot-combo');
   } else {
     comboPillEl.textContent = `${engine.comboCount} HIT`;
@@ -1270,7 +1216,7 @@ function updateFastHud(): void {
   if (engine.consumeUiDirty()) {
     goldValueEl.textContent = formatNumber(engine.state.gold);
     relicValueEl.textContent = formatNumber(engine.state.relics);
-    slashDmgValueEl.textContent = formatNumber(engine.getSlashDamage());
+    slashDmgValueEl.textContent = formatNumber(Math.round(engine.getSlashDamage()));
     spiritDpsValueEl.textContent = formatNumber(engine.getTotalSpiritDps(), 1);
     critChanceValueEl.textContent = formatPercent(engine.getCritChance(), 0);
     updateSkillDock();

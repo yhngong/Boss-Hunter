@@ -153,6 +153,10 @@ export class GameRenderer {
       groundY,
     };
 
+    if (this.engine.monster && this.engine.monster.spawnAnim === 0) {
+      this.engine.monster.x = Math.floor(stageWidth * 0.5);
+    }
+
     if (!this.engine.cursorVisible) {
       this.engine.cursorX = Math.floor(stageWidth * 0.57);
       this.engine.cursorY = Math.floor(groundY - monsterRadius * 0.68);
@@ -181,8 +185,8 @@ export class GameRenderer {
     const pw = this.arenaCanvas.width;
     const ph = this.arenaCanvas.height;
     const groundPy = Math.floor(this.engine.arena.groundY / PIXEL_SCALE);
-    const mx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
-    const my = Math.round(this.engine.arena.monsterY / PIXEL_SCALE);
+    const stagePw = Math.floor(this.engine.arena.width / PIXEL_SCALE);
+    const stageCenterPx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
     const mr = Math.round(this.engine.arena.monsterRadius / PIXEL_SCALE);
 
     const biome = getBiomeForStage(this.engine.state.stage);
@@ -224,8 +228,8 @@ export class GameRenderer {
       }
     }
 
-    // Pixel Moon / Arcane Rift Orb behind boss
-    this.drawPixelMoon(ctx, mx, Math.floor(groundPy * 0.32), 18, biome.accentGlow);
+    // Pixel Moon / Arcane Rift Orb behind battle stage
+    this.drawPixelMoon(ctx, stageCenterPx, Math.floor(groundPy * 0.32), 18, biome.accentGlow);
 
     // 2. Stepped Pixel Mountain / Citadel Silhouettes
     this.drawPixelMountains(ctx, pw, groundPy, biome.skyTop, biome.groundBottom);
@@ -238,7 +242,7 @@ export class GameRenderer {
       ctx.fillRect(px, py, ap.size > 2.6 ? 2 : 1, ap.size > 2.6 ? 2 : 1);
     }
 
-    // 3. Pixel Ground & Stone Brick Summoning Dais (ZERO humanoid characters!)
+    // 3. Pixel Ground & Wide Stone Battleground Courtyard (ZERO humanoid characters!)
     ctx.fillStyle = biome.groundTop;
     ctx.fillRect(-6, groundPy, pw + 12, 8);
     this.drawDitherSeam(ctx, pw, groundPy + 6, 6, biome.groundBottom);
@@ -249,7 +253,13 @@ export class GameRenderer {
     ctx.fillStyle = OUTLINE;
     ctx.fillRect(-6, groundPy, pw + 12, 1);
 
-    this.drawPixelPedestal(ctx, mx, groundPy + 3, Math.round(mr * 1.25), biome.accentGlow);
+    this.drawPixelPedestal(
+      ctx,
+      stageCenterPx,
+      groundPy + 3,
+      Math.max(55, Math.round(stagePw * 0.42)),
+      biome.accentGlow
+    );
 
     // 4. Dying Split-in-Two Pixel Monster Ghosts!
     for (const ghost of this.engine.dyingGhosts) {
@@ -264,17 +274,28 @@ export class GameRenderer {
       );
     }
 
-    // 5. Current Live 48x48 Pixel Monster / Boss!
+    // 5. Current Live Jumping 48x48 Pixel Monster / Boss!
     const m = this.engine.monster;
     if (m && m.hp > 0) {
       const frame: 0 | 1 = Math.floor(this.clock * 3.2) % 2 === 0 ? 0 : 1;
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
-      const drawPx = Math.round(mx + m.recoilX / PIXEL_SCALE);
-      const drawPy = Math.round(my + m.recoilY / PIXEL_SCALE);
+      const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
+      const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
       const spriteSize = Math.round(mr * 2.1 * m.scale * pop);
 
-      // Pixel ground shadow oval
-      this.drawPixelShadow(ctx, drawPx, groundPy + 2, Math.round(spriteSize * 0.36), 4);
+      // Dynamic height-scaled ground shadow tracking the jumping monster!
+      const restPy = Math.round(
+        (this.engine.arena.groundY - this.engine.arena.monsterRadius * m.scale * 0.75) / PIXEL_SCALE
+      );
+      const airHeight = Math.max(0, restPy - drawPy);
+      const shadowScale = Math.max(0.36, 1 - airHeight / 95);
+      this.drawPixelShadow(
+        ctx,
+        drawPx,
+        groundPy + 2,
+        Math.round(spriteSize * 0.36 * shadowScale),
+        Math.max(2, Math.round(4 * shadowScale))
+      );
 
       const pack = getMonsterPixelSprites(m);
       const sprite =
@@ -286,7 +307,13 @@ export class GameRenderer {
 
       const w = Math.round(spriteSize * (1 + m.squash));
       const h = Math.round(spriteSize * (1 - m.squash * 0.8));
-      ctx.drawImage(sprite, Math.round(drawPx - w / 2), Math.round(drawPy - h / 2), w, h);
+      const airLean = m.inAir ? Math.max(-0.14, Math.min(0.14, m.vx * 0.00038)) : 0;
+
+      ctx.save();
+      ctx.translate(drawPx, drawPy);
+      if (airLean !== 0) ctx.rotate(airLean);
+      ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
+      ctx.restore();
 
       // Sizzling glowing sword cut scars across the monster's hide!
       for (const wd of m.wounds) {
@@ -385,7 +412,6 @@ export class GameRenderer {
 
     // 11. Retro Pixel Boss / Unlock Banner
     if (this.engine.bannerTimer > 0) {
-      const stagePw = Math.floor(this.engine.arena.width / PIXEL_SCALE);
       const bx = Math.floor(stagePw * 0.5);
       const by = Math.max(48, Math.floor(ph * 0.265));
       const bw = Math.min(stagePw - 16, 210);

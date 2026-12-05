@@ -176,6 +176,14 @@ export interface MonsterInstance {
   name: string;
   epithet: string;
   archetype: BossArchetype;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  inAir: boolean;
+  jumpCooldown: number;
+  crouchTimer: number;
+  usedMidAirHop: boolean;
   hp: number;
   maxHp: number;
   goldReward: number;

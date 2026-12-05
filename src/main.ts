@@ -196,12 +196,8 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space') {
     e.preventDefault();
-    let ax = engine.arena.monsterX + (Math.random() - 0.5) * 40;
-    let ay = engine.arena.monsterY + (Math.random() - 0.5) * 40;
-    if (engine.cursorVisible && engine.cursorX < engine.arena.width) {
-      ax = engine.cursorX;
-      ay = engine.cursorY;
-    }
+    const ax = engine.cursorVisible ? engine.cursorX : engine.monster.x;
+    const ay = engine.cursorVisible ? engine.cursorY : engine.monster.y;
     engine.performClickSlash(ax, ay);
     return;
   }

@@ -464,10 +464,10 @@ export class GameEngine {
         Math.round(baseHp * getBossHpMultiplier(this.state.stage) * (1 - bossHpRed))
       );
     } else if (isMimic) {
-      maxHp = Math.round(baseHp * 1.45);
+      maxHp = Math.round(baseHp * 1.75);
     } else {
-      // Slight variance across waves 1..N
-      maxHp = Math.max(10, Math.round(baseHp * (0.9 + (this.state.waveInStage - 1) * 0.06)));
+      // Escalating wave-by-wave HP within each stage!
+      maxHp = Math.max(12, Math.round(baseHp * (1 + (this.state.waveInStage - 1) * 0.13)));
     }
 
     let goldReward = getMonsterBaseGold(baseHp, this.state.stage) * this.getGoldMultiplier();
@@ -485,11 +485,22 @@ export class GameEngine {
       isMimic
     );
     const biome = getBiomeForStage(this.state.stage);
+    const scale = isMajorBoss ? 1.22 : isBoss ? 1.12 : isMimic ? 0.94 : 0.95;
+    const restY = this.arena.groundY - this.arena.monsterRadius * scale * 0.75;
+    const spawnOffsetX = (Math.random() - 0.5) * Math.min(220, this.arena.width * 0.3);
 
     this.monster = {
       name: identity.name,
       epithet: identity.epithet,
       archetype: identity.archetype,
+      x: this.arena.monsterX + spawnOffsetX,
+      y: restY - 45, // Drops/pops onto the arena energetically!
+      vx: (Math.random() < 0.5 ? -1 : 1) * (140 + Math.random() * 90),
+      vy: -160,
+      inAir: true,
+      jumpCooldown: 0.22 + Math.random() * 0.3,
+      crouchTimer: 0,
+      usedMidAirHop: false,
       hp: maxHp,
       maxHp,
       goldReward,
@@ -500,13 +511,13 @@ export class GameEngine {
       secondaryColor: identity.secondaryColor,
       eyeColor: identity.eyeColor,
       auraColor: isMajorBoss ? '#f43f5e' : isBoss ? '#fbbf24' : biome.accentGlow,
-      scale: isMajorBoss ? 1.24 : isBoss ? 1.13 : isMimic ? 0.94 : 0.96,
+      scale,
       seed: identity.seed,
       hitFlash: 0,
       hurtTimer: 0,
       recoilX: 0,
       recoilY: 0,
-      squash: 0,
+      squash: -0.1,
       spawnAnim: 0,
       armorStagesBroken: 0,
       wounds: [],
@@ -606,21 +617,57 @@ export class GameEngine {
   }
 
   public performClickSlash(arenaX: number, arenaY: number, customAngle?: number): void {
+    const skin = this.getEquippedSwordSkin();
+    const baseAngle =
+      customAngle !== undefined
+        ? customAngle
+        : this.swingDir > 0
+          ? -Math.PI * 0.23 + (Math.random() - 0.5) * 0.2
+          : -Math.PI * 0.77 + (Math.random() - 0.5) * 0.2;
+
+    // Check if your mouse sword swing connects with the jumping monster's live position!
+    const dx = arenaX - this.monster.x;
+    const dy = arenaY - this.monster.y;
+    const distToMonster = Math.hypot(dx, dy);
+    const hitReach = this.arena.monsterRadius * this.monster.scale * 1.28 + 42;
+
+    if (distToMonster > hitReach) {
+      // Air Whiff! Swing your little sword and draw an air-slice crescent without hitting the distant monster
+      this.triggerCursorSwing(false, false);
+      sound.playWhiff();
+      this.slashArcs.push({
+        x: arenaX,
+        y: arenaY,
+        angle: baseAngle,
+        length: 112,
+        thickness: 7,
+        color: '#94a3b8',
+        glow: skin.slashGlow,
+        isCrit: false,
+        isWeakSpot: false,
+        isSpirit: true,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.14,
+      });
+      return;
+    }
+
     this.state.stats.totalSlashes += 1;
 
     // 1. Build Slash Combo & Blade Fever Overdrive Gauge!
     this.comboCount += 1;
-    this.comboTimer = 2.2;
+    this.comboTimer = 2.4;
     const isFinisher = this.comboCount % 5 === 0;
 
-    // 2. Check if the sword tip hit an active Weak Spot reticle!
+    // 2. Check if the sword tip hit an active Weak Spot reticle on the jumping monster!
     let hitWeakSpot = false;
     const ws = this.monster.weakSpot;
     if (ws) {
-      const wsX = this.arena.monsterX + ws.offsetX * this.arena.monsterRadius;
-      const wsY = this.arena.monsterY + ws.offsetY * this.arena.monsterRadius;
+      const wsX = this.monster.x + ws.offsetX * this.arena.monsterRadius;
+      const wsY = this.monster.y + ws.offsetY * this.arena.monsterRadius;
       const dist = Math.hypot(arenaX - wsX, arenaY - wsY);
-      if (dist <= ws.radius + 32) {
+      if (dist <= ws.radius + 34) {
         hitWeakSpot = true;
         this.monster.weakSpot = null;
         this.state.stats.weakSpotsHit += 1;
@@ -662,16 +709,8 @@ export class GameEngine {
     this.triggerCursorSwing(isCrit, isFinisher);
     sound.playSlash(isCrit, hitWeakSpot, isFinisher);
 
-    const skin = this.getEquippedSwordSkin();
     const berserkActive = this.state.skills.berserker_blade.activeRemaining > 0;
     const feverActive = this.feverRemaining > 0;
-
-    const baseAngle =
-      customAngle !== undefined
-        ? customAngle
-        : this.swingDir > 0
-          ? -Math.PI * 0.23 + (Math.random() - 0.5) * 0.2
-          : -Math.PI * 0.77 + (Math.random() - 0.5) * 0.2;
 
     const arcLength =
       (isCrit ? 205 : 156) *
@@ -736,36 +775,21 @@ export class GameEngine {
       });
     }
 
-    // Clamp impact coordinates onto monster body so every arena click bites into the Boss!
-    const dx = arenaX - this.arena.monsterX;
-    const dy = arenaY - this.arena.monsterY;
-    const d = Math.hypot(dx, dy);
     const maxR = this.arena.monsterRadius * 0.82;
-    const hitX = d > maxR ? this.arena.monsterX + (dx / d) * maxR : arenaX;
-    const hitY = d > maxR ? this.arena.monsterY + (dy / d) * maxR : arenaY;
+    const hitX = distToMonster > maxR ? this.monster.x + (dx / distToMonster) * maxR : arenaX;
+    const hitY = distToMonster > maxR ? this.monster.y + (dy / distToMonster) * maxR : arenaY;
 
-    if (d > this.arena.monsterRadius * 1.1) {
-      this.slashArcs.push({
-        x: hitX,
-        y: hitY,
-        angle: baseAngle,
-        length: arcLength * 0.88,
-        thickness: isCrit ? 13 : 9,
-        color: primarySlashColor,
-        glow: primaryGlow,
-        isCrit,
-        isWeakSpot: hitWeakSpot,
-        isSpirit: false,
-        isHeavenly: false,
-        life: 0,
-        maxLife: 0.19,
-      });
+    // Juggle pop on airborne Crits / Finishers, or speed up reactive dodge-hop!
+    if (this.monster.inAir && (isFinisher || hitWeakSpot)) {
+      this.monster.vy = Math.min(this.monster.vy, -190);
+    } else if (!this.monster.inAir && isCrit && this.monster.jumpCooldown > 0.15) {
+      this.monster.jumpCooldown = Math.max(0.06, this.monster.jumpCooldown * 0.55);
     }
 
-    // Leave a sizzling glowing cut wound scar right on the Boss!
+    // Leave a sizzling glowing cut wound scar right on the jumping Boss!
     this.monster.wounds.push({
-      offsetX: (hitX - this.arena.monsterX) / Math.max(1, this.arena.monsterRadius),
-      offsetY: (hitY - this.arena.monsterY) / Math.max(1, this.arena.monsterRadius),
+      offsetX: (hitX - this.monster.x) / Math.max(1, this.arena.monsterRadius),
+      offsetY: (hitY - this.monster.y) / Math.max(1, this.arena.monsterRadius),
       angle: baseAngle,
       length: isCrit ? 58 : 42,
       color: hitWeakSpot ? '#ff3366' : feverActive ? '#72ff1d' : skin.slashColor,
@@ -874,21 +898,17 @@ export class GameEngine {
   }
 
   private triggerBossArmorBreak(): void {
+    const mx = this.monster.x;
+    const my = this.monster.y;
     const burstGold = Math.max(2, Math.ceil(this.monster.goldReward * 0.35));
     sound.playArmorBreak();
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
-    this.spawnDeathExplosion(
-      this.arena.monsterX,
-      this.arena.monsterY,
-      '#ffe44d',
-      this.monster.eyeColor,
-      18
-    );
-    this.spawnCoins(this.arena.monsterX, this.arena.monsterY, burstGold, 7);
+    this.spawnDeathExplosion(mx, my, '#ffe44d', this.monster.eyeColor, 18);
+    this.spawnCoins(mx, my, burstGold, 7);
     this.damageNumbers.push({
-      x: this.arena.monsterX,
-      y: this.arena.monsterY - this.arena.monsterRadius * 0.55,
+      x: mx,
+      y: my - this.arena.monsterRadius * 0.55,
       vx: 0,
       vy: -95,
       text: 'ARMOR BREAK!',
@@ -902,6 +922,8 @@ export class GameEngine {
 
   private onMonsterSlain(killingSlashAngle: number): void {
     const slain = this.monster;
+    const killX = slain.x;
+    const killY = slain.y;
     this.state.stats.monstersSlain += 1;
     if (slain.isBoss) {
       this.state.stats.bossesSlain += 1;
@@ -913,19 +935,19 @@ export class GameEngine {
 
     // Full-arena execution cleave flash line!
     this.cleaveFlashes.push({
-      x: this.arena.monsterX,
-      y: this.arena.monsterY,
+      x: killX,
+      y: killY,
       angle: killingSlashAngle,
       color: slain.isBoss ? '#ffe44d' : '#63f0ff',
       life: 0,
       maxLife: slain.isBoss ? 0.32 : 0.2,
     });
 
-    // Add split/dissolve ghost animation!
+    // Add split/dissolve ghost animation at exact kill coordinates!
     this.dyingGhosts.push({
       monster: { ...slain, weakSpot: null, wounds: [] },
-      x: this.arena.monsterX,
-      y: this.arena.monsterY,
+      x: killX,
+      y: killY,
       radius: this.arena.monsterRadius,
       progress: 0,
       slashAngle: killingSlashAngle,
@@ -933,8 +955,8 @@ export class GameEngine {
 
     // Death burst particles
     this.spawnDeathExplosion(
-      this.arena.monsterX,
-      this.arena.monsterY,
+      killX,
+      killY,
       slain.primaryColor,
       slain.eyeColor,
       slain.isBoss ? 42 : 22
@@ -942,7 +964,7 @@ export class GameEngine {
 
     // Generous shower of bouncing gold coins & cyan gems!
     const coinCount = slain.isBoss ? 18 : slain.isMimic ? 20 : 8;
-    this.spawnCoins(this.arena.monsterX, this.arena.monsterY, slain.goldReward, coinCount);
+    this.spawnCoins(killX, killY, slain.goldReward, coinCount);
 
     // World Bosses (every 5 stages) also drop instant Boss Relics!
     if (slain.isBoss && this.state.stage % 5 === 0) {
@@ -955,8 +977,8 @@ export class GameEngine {
       this.state.relics += relicDrop;
       this.state.totalRelicsEarned += relicDrop;
       this.damageNumbers.push({
-        x: this.arena.monsterX,
-        y: this.arena.monsterY - this.arena.monsterRadius * 0.6,
+        x: killX,
+        y: killY - this.arena.monsterRadius * 0.6,
         vx: 0,
         vy: -70,
         text: `+${formatNumber(relicDrop)} RELIC${relicDrop > 1 ? 'S' : ''}!`,
@@ -1260,15 +1282,17 @@ export class GameEngine {
     const cd = this.getSkillCooldownSeconds(def);
 
     if (skillId === 'heavenly_cleave') {
-      // Instant colossal overhead sky-blade strike!
+      // Instant colossal overhead sky-blade strike tracking the Boss's live position!
       st.cooldownRemaining = cd;
+      const mx = this.monster.x;
+      const my = this.monster.y;
       const dmg = Math.round(this.getSlashDamage() * def.getEffectValue(st.level));
       sound.playHeavenlyCleave();
       this.shakeIntensity = Math.max(this.shakeIntensity, 16);
 
       this.slashArcs.push({
-        x: this.arena.monsterX,
-        y: this.arena.monsterY,
+        x: mx,
+        y: my,
         angle: -Math.PI * 0.5,
         length: this.arena.monsterRadius * 3.1,
         thickness: 26,
@@ -1281,15 +1305,8 @@ export class GameEngine {
         life: 0,
         maxLife: 0.45,
       });
-      this.spawnHitParticles(this.arena.monsterX, this.arena.monsterY, '#38bdf8', 28);
-      this.applyDamageToMonster(
-        dmg,
-        this.arena.monsterX,
-        this.arena.monsterY - 18,
-        true,
-        false,
-        -Math.PI * 0.5
-      );
+      this.spawnHitParticles(mx, my, '#38bdf8', 28);
+      this.applyDamageToMonster(dmg, mx, my - 18, true, false, -Math.PI * 0.5);
       this.markUiDirty();
       return true;
     }
@@ -1484,6 +1501,135 @@ export class GameEngine {
   // MAIN FRAME TICK
   // =========================================================================
 
+  private updateMonsterJumpPhysics(dt: number): void {
+    const m = this.monster;
+    if (!m || m.hp <= 0) return;
+
+    const r = this.arena.monsterRadius * m.scale;
+    const restY = this.arena.groundY - r * 0.75;
+    const minX = Math.max(76, r * 0.92);
+    const maxX = Math.max(minX + 40, this.arena.width - Math.max(76, r * 0.92));
+    const ceilingY = Math.max(150, this.arena.height * 0.25 + r * 0.35);
+
+    const lowHpEnrage = m.isBoss && m.hp < m.maxHp * 0.5 ? 1.35 : 1.0;
+
+    if (m.inAir) {
+      const gravity =
+        m.archetype === 'wyvern' || m.archetype === 'seraph' || m.archetype === 'lich'
+          ? 860
+          : 1180;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.vy += gravity * dt;
+
+      // Flying / levitating archetypes perform a playful mid-air double-flap hop!
+      if (
+        !m.usedMidAirHop &&
+        m.vy > 40 &&
+        (m.archetype === 'wyvern' || m.archetype === 'seraph' || m.archetype === 'lich') &&
+        Math.random() < 0.45
+      ) {
+        m.usedMidAirHop = true;
+        m.vy = -310 - Math.random() * 90;
+        m.vx = (Math.random() < 0.5 ? -1 : 1) * (200 + Math.random() * 140);
+        m.squash = -0.14;
+      }
+
+      // Bounce cleanly off left/right arena boundaries!
+      if (m.x <= minX) {
+        m.x = minX;
+        m.vx = Math.abs(m.vx) * 0.88;
+      } else if (m.x >= maxX) {
+        m.x = maxX;
+        m.vx = -Math.abs(m.vx) * 0.88;
+      }
+
+      // Respect arena ceiling below the top Boss HP HUD!
+      if (m.y < ceilingY) {
+        m.y = ceilingY;
+        if (m.vy < 0) m.vy *= -0.25;
+      }
+
+      // Touchdown on the arena floor!
+      if (m.y >= restY) {
+        const impactSpeed = m.vy;
+        m.y = restY;
+        m.vy = 0;
+        m.vx = 0;
+        m.inAir = false;
+        m.usedMidAirHop = false;
+        m.squash = Math.min(0.22, Math.max(0.1, impactSpeed / 2600));
+
+        // Kick up pixel landing dust puffs!
+        const heavy =
+          m.archetype === 'golem' || m.archetype === 'frostgiant' || m.archetype === 'colossus';
+        if (heavy && impactSpeed > 320) {
+          this.shakeIntensity = Math.max(this.shakeIntensity, m.isBoss ? 5 : 2.8);
+        }
+        const footY = this.arena.groundY + 2;
+        for (let i = 0; i < (heavy ? 8 : 5); i++) {
+          if (this.particles.length > 175) break;
+          const dir = i % 2 === 0 ? -1 : 1;
+          this.particles.push({
+            x: m.x + dir * (10 + Math.random() * r * 0.45),
+            y: footY,
+            vx: dir * (55 + Math.random() * 115),
+            vy: -30 - Math.random() * 65,
+            gravity: 260,
+            size: heavy ? 4 : 3,
+            color: '#94a3b8',
+            alpha: 0.9,
+            life: 0,
+            maxLife: 0.28 + Math.random() * 0.14,
+            shape: 'spark',
+            rotation: 0,
+            vRot: 0,
+          });
+        }
+
+        // Next jump pause (short & lively!)
+        const basePause =
+          m.archetype === 'arachne' || m.archetype === 'mimic'
+            ? 0.14 + Math.random() * 0.24
+            : heavy
+              ? 0.34 + Math.random() * 0.35
+              : 0.2 + Math.random() * 0.3;
+        m.jumpCooldown = basePause / lowHpEnrage;
+      }
+      return;
+    }
+
+    // Keep grounded monster clamped if window resized
+    m.y = restY;
+    m.x = Math.max(minX, Math.min(maxX, m.x));
+
+    if (m.crouchTimer > 0) {
+      m.crouchTimer -= dt;
+      m.squash = 0.18;
+      if (m.crouchTimer <= 0) {
+        // Launch jump toward open side of the arena (with playful unpredictability!)
+        m.inAir = true;
+        m.crouchTimer = 0;
+        m.squash = -0.16;
+
+        const centerBias = (this.arena.width * 0.5 - m.x) / Math.max(1, this.arena.width * 0.5);
+        const dir =
+          Math.random() < 0.5 + centerBias * 0.38 ? 1 : -1;
+
+        const speedScale =
+          m.archetype === 'arachne' || m.archetype === 'mimic' ? 1.22 : 1.0;
+        m.vx = dir * (165 + Math.random() * 210) * speedScale * lowHpEnrage;
+        m.vy = -(430 + Math.random() * 210) * (m.isBoss ? 1.06 : 1.0);
+      }
+      return;
+    }
+
+    m.jumpCooldown -= dt;
+    if (m.jumpCooldown <= 0) {
+      m.crouchTimer = 0.11;
+    }
+  }
+
   private spawnWeakSpot(): void {
     const angle = Math.random() * Math.PI * 2;
     const dist = 0.22 + Math.random() * 0.42;
@@ -1576,8 +1722,8 @@ export class GameEngine {
       this.phantomSlashAccum += clampedDt * slashesPerSec;
       while (this.phantomSlashAccum >= 1) {
         this.phantomSlashAccum -= 1;
-        const ox = this.arena.monsterX + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
-        const oy = this.arena.monsterY + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
+        const ox = this.monster.x + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
+        const oy = this.monster.y + (Math.random() - 0.5) * this.arena.monsterRadius * 1.1;
         const ang = Math.random() * Math.PI * 2;
         const dmg = Math.max(1, Math.round(this.getSlashDamage()));
         this.slashArcs.push({
@@ -1609,8 +1755,8 @@ export class GameEngine {
         const tickTime = this.dpsSlashAccum;
         this.dpsSlashAccum = 0;
         const tickDmg = Math.max(1, Math.round(totalDps * tickTime));
-        const ox = this.arena.monsterX + (Math.random() - 0.5) * this.arena.monsterRadius * 1.05;
-        const oy = this.arena.monsterY + (Math.random() - 0.5) * this.arena.monsterRadius * 0.95;
+        const ox = this.monster.x + (Math.random() - 0.5) * this.arena.monsterRadius * 1.05;
+        const oy = this.monster.y + (Math.random() - 0.5) * this.arena.monsterRadius * 0.95;
         const ang = (Math.random() - 0.5) * Math.PI;
 
         if (this.state.showSpiritSlashes && this.slashArcs.length < 22) {
@@ -1667,13 +1813,16 @@ export class GameEngine {
       }
     }
 
-    // 6. Monster spring recoil, hit flash, wounds & Weak Spot lifecycle
+    // 6. Monster dynamic jumping physics, recoil, hit flash, wounds & Weak Spot lifecycle!
+    this.updateMonsterJumpPhysics(clampedDt);
     this.monster.spawnAnim = Math.min(1, this.monster.spawnAnim + clampedDt * 5.5);
     this.monster.hitFlash = Math.max(0, this.monster.hitFlash - clampedDt * 7.5);
     this.monster.hurtTimer = Math.max(0, this.monster.hurtTimer - clampedDt);
     this.monster.recoilX *= Math.pow(0.001, clampedDt);
     this.monster.recoilY *= Math.pow(0.001, clampedDt);
-    this.monster.squash *= Math.pow(0.002, clampedDt);
+    if (this.monster.crouchTimer <= 0) {
+      this.monster.squash *= Math.pow(0.002, clampedDt);
+    }
 
     for (let i = this.monster.wounds.length - 1; i >= 0; i--) {
       this.monster.wounds[i].life += clampedDt;

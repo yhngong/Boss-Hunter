@@ -970,19 +970,22 @@ export function getSpiritPerkCost(spirit: SpiritBladeDef, perk: SpiritPerkDef): 
 }
 
 export function getMonsterBaseHp(stage: number): number {
-  // Snappy, ultra-satisfying Tap Titans monster HP curve
-  if (stage <= 1) return 18;
-  const earlyCurve = 18 * Math.pow(1.38, Math.min(stage - 1, 25));
-  if (stage <= 26) return Math.round(earlyCurve);
-  return Math.round(earlyCurve * Math.pow(1.29, stage - 26));
+  // Steep Tap Titans exponential monster HP scaling!
+  if (stage <= 1) return 35;
+  const tier1 = 35 * Math.pow(1.62, Math.min(stage - 1, 19));
+  if (stage <= 20) return Math.round(tier1);
+  const tier2 = tier1 * Math.pow(1.55, Math.min(stage - 20, 30));
+  if (stage <= 50) return Math.round(tier2);
+  return Math.round(tier2 * Math.pow(1.48, stage - 50));
 }
 
 export function getBossHpMultiplier(stage: number): number {
-  if (stage % 10 === 0) return 7.0;
-  if (stage % 5 === 0) return 5.2;
-  return 3.2;
+  const escalation = Math.min(3.0, Math.floor(stage / 4) * 0.25);
+  if (stage % 10 === 0) return 13.0 + escalation;
+  if (stage % 5 === 0) return 9.5 + escalation;
+  return 6.2 + escalation;
 }
 
 export function getMonsterBaseGold(hp: number, stage: number): number {
-  return Math.max(2, Math.ceil((hp * 0.15 + stage * 1.1) * Math.pow(1.015, Math.min(stage, 80))));
+  return Math.max(2, Math.ceil(Math.pow(hp, 0.9) * 0.22 + stage * 1.4));
 }

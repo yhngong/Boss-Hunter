@@ -43,6 +43,26 @@ export type SkillId =
   | 'berserker_blade'
   | 'weakpoint_radar';
 
+export type BladeRuneId =
+  | 'chain_lightning'
+  | 'cinderburn'
+  | 'frostshatter'
+  | 'echo_slash';
+
+export interface BladeRuneDef {
+  id: BladeRuneId;
+  name: string;
+  unlockSwordLevel: number;
+  baseCost: number;
+  costMult: number;
+  maxLevel: number;
+  color: string;
+  getDescription: (level: number) => string;
+  getEffectValue: (level: number) => number;
+}
+
+export type ArenaBoonId = 'gold_frenzy' | 'shadow_clone' | 'overcharge';
+
 export interface ActiveSkillDef {
   id: SkillId;
   name: string;
@@ -196,8 +216,64 @@ export interface MonsterInstance {
   squash: number;
   spawnAnim: number; // 0 -> 1 entrance pop
   armorStagesBroken: number; // 0..3 for 75%, 50%, 25% Boss Armor Break loot bursts!
+  isChampion?: boolean;
+  burnTimer?: number;
+  burnDps?: number;
+  chillTimer?: number;
   wounds: WoundScar[];
   weakSpot: WeakSpot | null;
+}
+
+export interface BossOrb {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  coreColor: string;
+  parried: boolean;
+  age: number;
+}
+
+export interface SkyCacheMeteor {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  boonType: ArenaBoonId | 'relic_shard';
+  color: string;
+  age: number;
+}
+
+export interface LightningBolt {
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface QueuedEchoSlash {
+  delay: number;
+  x: number;
+  y: number;
+  angle: number;
+  dmg: number;
+  isGrandCurve: boolean;
+  curvePoints?: Array<{ x: number; y: number }>;
+  curveSpan?: number;
+}
+
+export interface MilestoneDef {
+  id: string;
+  name: string;
+  description: string;
+  bonusType: 'allDmg' | 'slashDmg' | 'critChance' | 'critMult' | 'goldMult' | 'weakSpot';
+  bonusValue: number;
+  bonusLabel: string;
+  relicReward: number;
+  getProgress: (state: SaveData) => { cur: number; target: number };
 }
 
 export interface DyingMonsterGhost {
@@ -296,13 +372,19 @@ export interface SaveData {
   spiritLevels: Record<string, number>;
   unlockedPerks: Record<string, number[]>; // spiritId -> array of perk indices bought
   skills: Record<SkillId, SkillRuntimeState>;
+  runeLevels: Record<BladeRuneId, number>;
   artifacts: Record<string, number>;
+  unlockedMilestones: string[];
+  bestiaryKills: Partial<Record<BossArchetype, number>>;
   stats: {
     totalSlashes: number;
     totalCrits: number;
     weakSpotsHit: number;
     monstersSlain: number;
     bossesSlain: number;
+    orbsParried: number;
+    meteorsSliced: number;
+    bestCombo: number;
   };
   muted: boolean;
   bgmVolume: number;

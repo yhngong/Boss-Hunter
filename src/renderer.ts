@@ -1,7 +1,7 @@
 import { getBiomeForStage } from './data';
 import { GameEngine } from './engine';
 import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
-import { MonsterInstance, SlashArc } from './types';
+import { BossOrb, LightningBolt, MonsterInstance, SkyCacheMeteor, SlashArc } from './types';
 
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
 const OUTLINE = '#141020';
@@ -23,6 +23,12 @@ const TINY_FONT: Record<string, readonly string[]> = {
   '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
   '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
   '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  ':': ['00000', '00100', '00100', '00000', '00100', '00100', '00000'],
+  '%': ['11001', '11010', '00010', '00100', '01000', '01011', '10011'],
+  '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
+  '(': ['00010', '00100', '01000', '01000', '01000', '00100', '00010'],
+  ')': ['01000', '00100', '00010', '00010', '00010', '00100', '01000'],
+  '/': ['00001', '00010', '00010', '00100', '01000', '01000', '10000'],
   ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
   A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
   B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
@@ -254,11 +260,13 @@ export class GameRenderer {
       }
     }
 
-    // Pixel Moon / Arcane Rift Orb behind battle stage
+    // Pixel Moon / Arcane Rift Orb behind battle stage + Occasional Shooting Star
     this.drawPixelMoon(ctx, stageCenterPx, Math.floor(groundPy * 0.32), 18, biome.accentGlow);
+    this.drawShootingStar(ctx, stagePw, groundPy, biome.particleColor);
 
-    // 2. Stepped Pixel Mountain / Citadel Silhouettes
+    // 2. Stepped Pixel Mountain / Citadel Silhouettes + Biome Landmarks
     this.drawPixelMountains(ctx, pw, groundPy, biome.skyTop, biome.groundBottom);
+    this.drawBiomeLandmarks(ctx, pw, groundPy, biome.id, biome.accentGlow);
 
     // Ambient floating 1x1 / 2x2 pixel embers
     ctx.fillStyle = biome.particleColor;
@@ -385,7 +393,54 @@ export class GameRenderer {
         }
       }
 
-      // 6b. Orbiting 16-Bit Pixel Stun Stars when stunned!
+      // 6b. Elite Gilded Champion Sparkles + Elemental Burn & Chill Status Visuals!
+      if (m.isChampion) {
+        const sparkCount = 4;
+        for (let spIdx = 0; spIdx < sparkCount; spIdx++) {
+          const ang = this.clock * 2.8 + (spIdx * Math.PI * 2) / sparkCount;
+          const sx = Math.round(drawPx + Math.cos(ang) * (w * 0.56));
+          const sy = Math.round(drawPy + Math.sin(ang) * (h * 0.48));
+          ctx.fillStyle = OUTLINE;
+          ctx.fillRect(sx - 1, sy - 1, 3, 3);
+          ctx.fillStyle = spIdx % 2 === 0 ? '#FEF08A' : '#FACC15';
+          ctx.fillRect(sx, sy, 1, 1);
+          if (Math.floor(this.clock * 8 + spIdx) % 2 === 0) {
+            ctx.fillRect(sx - 1, sy, 3, 1);
+            ctx.fillRect(sx, sy - 1, 1, 3);
+          }
+        }
+      }
+
+      if ((m.chillTimer ?? 0) > 0) {
+        const shardOffsets = [
+          [-0.42, 0.22],
+          [0.42, 0.18],
+          [-0.26, -0.34],
+          [0.28, -0.3],
+        ];
+        for (let ci = 0; ci < shardOffsets.length; ci++) {
+          const cx = Math.round(drawPx + shardOffsets[ci][0] * w);
+          const cy = Math.round(drawPy + shardOffsets[ci][1] * h);
+          ctx.fillStyle = OUTLINE;
+          ctx.fillRect(cx - 1, cy - 2, 3, 5);
+          ctx.fillStyle = ci % 2 === 0 ? '#67E8F9' : '#BAE6FD';
+          ctx.fillRect(cx, cy - 1, 1, 3);
+        }
+      }
+
+      if ((m.burnTimer ?? 0) > 0) {
+        for (let bi = 0; bi < 3; bi++) {
+          const phase = this.clock * 9 + bi * 2.1 + m.seed;
+          const bx = Math.round(drawPx + Math.sin(phase) * (w * 0.34));
+          const by = Math.round(drawPy + h * 0.22 - ((phase * 2.2) % Math.max(4, h * 0.55)));
+          ctx.fillStyle = OUTLINE;
+          ctx.fillRect(bx - 1, by - 1, 3, 3);
+          ctx.fillStyle = bi % 2 === 0 ? '#FB923C' : '#FDE047';
+          ctx.fillRect(bx, by, 1, 2);
+        }
+      }
+
+      // 6c. Orbiting 16-Bit Pixel Stun Stars when stunned!
       if (m.stunTimer > 0) {
         const crownY = Math.round(drawPy - h * 0.5 - 4);
         const orbitRx = Math.max(7, Math.round(w * 0.34));
@@ -431,7 +486,20 @@ export class GameRenderer {
       }
     }
 
-    // 8b. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
+    // 8b. Falling Star Caches & Deflectable Boss Orbs!
+    for (const meteor of this.engine.skyMeteors) {
+      this.drawPixelSkyMeteor(ctx, meteor);
+    }
+    for (const orb of this.engine.bossOrbs) {
+      this.drawPixelBossOrb(ctx, orb);
+    }
+
+    // 8c. Jagged Pixel Chain Lightning Arcs!
+    for (const bolt of this.engine.lightningBolts) {
+      this.drawPixelLightningBolt(ctx, bolt);
+    }
+
+    // 8d. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
     if (
       this.engine.isBladeHeld &&
       this.engine.curveChargeProgress > 0.12 &&
@@ -449,7 +517,8 @@ export class GameRenderer {
     if (this.engine.bannerTimer > 0) {
       const bx = Math.floor(stagePw * 0.5);
       const by = Math.max(48, Math.floor(ph * 0.265));
-      const bw = Math.min(stagePw - 16, 210);
+      const maxChars = Math.max(this.engine.bannerText.length, this.engine.bannerSubtext.length);
+      const bw = Math.min(stagePw - 12, Math.max(210, maxChars * 6 + 18));
       ctx.fillStyle = OUTLINE;
       ctx.fillRect(bx - Math.floor(bw / 2) - 2, by - 13, bw + 4, 26);
       ctx.fillStyle = '#1E2433';
@@ -509,6 +578,211 @@ export class GameRenderer {
         }
       }
     }
+  }
+
+  private drawShootingStar(
+    ctx: CanvasRenderingContext2D,
+    stagePw: number,
+    groundPy: number,
+    trailCol: string
+  ): void {
+    const cycle = (this.clock * 0.14) % 1;
+    if (cycle > 0.11) return;
+    const u = cycle / 0.11;
+    const sx = Math.round(stagePw * (0.14 + u * 0.68));
+    const sy = Math.round(groundPy * (0.12 + u * 0.22));
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = i < 2 ? '#FFFFFF' : trailCol;
+      if (i > 5 && i % 2 === 1) continue;
+      ctx.fillRect(sx - i * 2, sy - i, i === 0 ? 2 : 1, 1);
+    }
+  }
+
+  private drawBiomeLandmarks(
+    ctx: CanvasRenderingContext2D,
+    pw: number,
+    groundPy: number,
+    biomeId: string,
+    accentCol: string
+  ): void {
+    if (biomeId === 'whispering_woods') {
+      // Towering pixel pines along the woodland horizon
+      ctx.fillStyle = '#071510';
+      for (let tx = 14; tx < pw; tx += 26) {
+        const th = 14 + ((tx * 7) % 12);
+        ctx.fillRect(tx, groundPy - th, 2, th);
+        for (let tier = 0; tier < 3; tier++) {
+          const tw = 8 - tier * 2;
+          const ty = groundPy - th + tier * 4;
+          ctx.fillRect(tx + 1 - Math.floor(tw / 2), ty, tw, 3);
+        }
+      }
+    } else if (biomeId === 'sunken_crypt') {
+      // Ruined catacomb pillars & Gothic arches
+      ctx.fillStyle = '#120C22';
+      for (let px = 22; px < pw; px += 44) {
+        const ph = 18 + ((px * 3) % 8);
+        ctx.fillRect(px, groundPy - ph, 4, ph);
+        ctx.fillRect(px + 14, groundPy - ph + 3, 4, ph - 3);
+        ctx.fillRect(px - 1, groundPy - ph - 2, 20, 3);
+        if (Math.floor(this.clock * 3 + px) % 2 === 0) {
+          ctx.fillStyle = accentCol;
+          ctx.fillRect(px + 8, groundPy - ph + 3, 2, 2);
+          ctx.fillStyle = '#120C22';
+        }
+      }
+    } else if (biomeId === 'molten_caldera') {
+      // Glowing molten lava veins pulsing down volcanic ridges
+      const glow = Math.floor(this.clock * 4) % 2 === 0 ? '#F97316' : '#FACC15';
+      ctx.fillStyle = glow;
+      for (let vx = 28; vx < pw; vx += 48) {
+        for (let s = 0; s < 9; s++) {
+          const ox = Math.round(Math.sin(s * 0.9 + vx) * 2);
+          ctx.fillRect(vx + ox, groundPy - 11 + s, 2, 1);
+        }
+      }
+    } else if (biomeId === 'frostpeak') {
+      // Crystalline rime spires catching icy highlights
+      for (let ix = 20; ix < pw; ix += 36) {
+        const ih = 15 + ((ix * 5) % 11);
+        ctx.fillStyle = '#0B2239';
+        for (let y = 0; y < ih; y++) {
+          const w = Math.max(1, Math.ceil(((ih - y) / ih) * 6));
+          ctx.fillRect(ix - Math.floor(w / 2), groundPy - y - 1, w, 1);
+        }
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(ix, groundPy - ih, 1, Math.floor(ih * 0.65));
+      }
+    } else if (biomeId === 'abyssal_trench') {
+      // Deep-sea trench spires with bioluminescent nodes
+      for (let kx = 18; kx < pw; kx += 34) {
+        const kh = 12 + ((kx * 11) % 12);
+        ctx.fillStyle = '#041524';
+        ctx.fillRect(kx, groundPy - kh, 3, kh);
+        ctx.fillRect(kx - 3, groundPy - Math.floor(kh * 0.65), 3, 2);
+        ctx.fillStyle = accentCol;
+        ctx.fillRect(kx + 1, groundPy - kh, 1, 2);
+      }
+    } else if (biomeId === 'brass_foundry') {
+      // Clockwork bastion towers & toothed gear silhouettes
+      ctx.fillStyle = '#1A1209';
+      for (let bx = 26; bx < pw; bx += 52) {
+        ctx.fillRect(bx, groundPy - 20, 10, 20);
+        ctx.fillRect(bx - 2, groundPy - 22, 3, 3);
+        ctx.fillRect(bx + 4, groundPy - 22, 3, 3);
+        ctx.fillRect(bx + 9, groundPy - 22, 3, 3);
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(bx + 4, groundPy - 14, 2, 3);
+        ctx.fillStyle = '#1A1209';
+      }
+    } else if (biomeId === 'astral_sanctum') {
+      // Levitating Astral Monoliths gently bobbing in the rift sky
+      for (let mx = 30; mx < pw; mx += 54) {
+        const bob = Math.round(Math.sin(this.clock * 2 + mx) * 2);
+        const my = groundPy - 28 + bob;
+        ctx.fillStyle = '#140F38';
+        ctx.fillRect(mx - 2, my - 5, 5, 10);
+        ctx.fillRect(mx - 1, my - 7, 3, 14);
+        ctx.fillStyle = accentCol;
+        ctx.fillRect(mx, my - 2, 1, 4);
+      }
+    }
+  }
+
+  private drawPixelSkyMeteor(ctx: CanvasRenderingContext2D, meteor: SkyCacheMeteor): void {
+    const px = Math.round(meteor.x / PIXEL_SCALE);
+    const py = Math.round(meteor.y / PIXEL_SCALE);
+    const dir = meteor.vx >= 0 ? 1 : -1;
+    const pulse = Math.floor(this.clock * 10) % 2;
+
+    // Sparkling comet tail
+    for (let t = 1; t <= 6; t++) {
+      const tx = px - dir * t * 3;
+      const ty = py - Math.round((meteor.vy / Math.max(1, Math.abs(meteor.vx))) * t * 3);
+      ctx.fillStyle = t <= 2 ? '#FFFFFF' : meteor.color;
+      ctx.fillRect(tx, ty + ((t + pulse) % 2 === 0 ? 0 : -1), t <= 3 ? 2 : 1, t <= 3 ? 2 : 1);
+    }
+
+    // Faceted 16-bit Star-Crystal Cache
+    const r = 6 + pulse;
+    ctx.fillStyle = OUTLINE;
+    for (let dy = -r - 1; dy <= r + 1; dy++) {
+      const span = r + 1 - Math.abs(dy);
+      ctx.fillRect(px - span, py + dy, span * 2 + 1, 1);
+    }
+    ctx.fillStyle = meteor.color;
+    for (let dy = -r; dy <= r; dy++) {
+      const span = r - Math.abs(dy);
+      ctx.fillRect(px - span, py + dy, span * 2 + 1, 1);
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(px - 2, py - 2, 5, 5);
+    ctx.fillRect(px - r + 1, py, r * 2 - 1, 1);
+    ctx.fillRect(px, py - r + 1, 1, r * 2 - 1);
+  }
+
+  private drawPixelBossOrb(ctx: CanvasRenderingContext2D, orb: BossOrb): void {
+    const px = Math.round(orb.x / PIXEL_SCALE);
+    const py = Math.round(orb.y / PIXEL_SCALE);
+    const r = Math.max(4, Math.round(orb.radius / PIXEL_SCALE));
+
+    if (orb.parried) {
+      // Blazing deflected speed streak back toward the Boss!
+      const speed = Math.max(1, Math.hypot(orb.vx, orb.vy));
+      const ux = orb.vx / speed;
+      const uy = orb.vy / speed;
+      for (let s = 1; s <= 5; s++) {
+        const tx = Math.round(px - ux * s * 3);
+        const ty = Math.round(py - uy * s * 3);
+        ctx.fillStyle = s <= 2 ? '#FEF08A' : '#38BDF8';
+        ctx.fillRect(tx - 1, ty - 1, 3, 3);
+      }
+    }
+
+    const pulse = Math.floor(this.clock * 14 + orb.age * 10) % 2;
+    const rad = r + pulse;
+    for (let y = -rad - 1; y <= rad + 1; y++) {
+      for (let x = -rad - 1; x <= rad + 1; x++) {
+        const d = Math.hypot(x, y);
+        if (d <= rad * 0.45) {
+          ctx.fillStyle = orb.coreColor;
+          ctx.fillRect(px + x, py + y, 1, 1);
+        } else if (d <= rad - 0.3) {
+          ctx.fillStyle = orb.color;
+          ctx.fillRect(px + x, py + y, 1, 1);
+        } else if (d <= rad + 0.9) {
+          ctx.fillStyle = OUTLINE;
+          ctx.fillRect(px + x, py + y, 1, 1);
+        }
+      }
+    }
+  }
+
+  private drawPixelLightningBolt(ctx: CanvasRenderingContext2D, bolt: LightningBolt): void {
+    const t = bolt.life / bolt.maxLife;
+    if (t >= 1 || bolt.points.length < 2) return;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - t * 0.85);
+    for (let pass = 0; pass < 3; pass++) {
+      ctx.fillStyle = pass === 0 ? OUTLINE : pass === 1 ? bolt.color : '#FFFFFF';
+      const sz = pass === 0 ? 3 : pass === 1 ? 2 : 1;
+      const off = Math.floor(sz / 2);
+
+      for (let i = 0; i < bolt.points.length - 1; i++) {
+        const x0 = bolt.points[i].x / PIXEL_SCALE;
+        const y0 = bolt.points[i].y / PIXEL_SCALE;
+        const x1 = bolt.points[i + 1].x / PIXEL_SCALE;
+        const y1 = bolt.points[i + 1].y / PIXEL_SCALE;
+        const steps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+        for (let s = 0; s <= steps; s++) {
+          const px = Math.round(x0 + ((x1 - x0) * s) / steps);
+          const py = Math.round(y0 + ((y1 - y0) * s) / steps);
+          ctx.fillRect(px - off, py - off, sz, sz);
+        }
+      }
+    }
+    ctx.restore();
   }
 
   private drawPixelMountains(
@@ -1036,8 +1310,26 @@ export class GameRenderer {
       ctx.translate(-15, -15);
     }
 
+    // Shadow Twin spectral blade trailing behind cursor when Shadow Twin boon is active!
+    if (this.engine.activeBoons.shadow_clone > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.48;
+      ctx.drawImage(sprite, 4, -5);
+      ctx.restore();
+    }
+
     // Offset (-1, -1) puts the exact pixel sword tip (1, 1) right on (tipPx, tipPy)!
     ctx.drawImage(sprite, -1, -1);
+
+    // High-combo or Overcharge crackling pixel sparks along the blade!
+    if (this.engine.comboCount >= 15 || this.engine.activeBoons.overcharge > 0) {
+      const sparkStep = Math.floor(this.clock * 16) % 10;
+      const sparkCol =
+        this.engine.activeBoons.overcharge > 0 ? '#38BDF8' : skin.slashColor;
+      ctx.fillStyle = sparkStep % 2 === 0 ? '#FFFFFF' : sparkCol;
+      ctx.fillRect(sparkStep, sparkStep + 2, 2, 1);
+      ctx.fillRect(sparkStep + 2, sparkStep, 1, 2);
+    }
 
     // Animated 1-pixel specular glint sweeping up the sword blade!
     const glintPhase = (this.clock * 1.6) % 2.4;

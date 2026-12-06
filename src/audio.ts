@@ -560,6 +560,36 @@ class SoundSynth {
       osc.stop(t + 0.58);
     });
   }
+
+  public playParry(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Crisp katana/aegis DEFLECT CLANG + sub-impact!
+    this.scheduleImpactThud(ctx, now, 185, 42, 0.075, 0.34);
+    this.scheduleNoiseSlice(ctx, now, 0.065, 2200, 6500, 1900, 3.2, 0.28, true);
+    this.scheduleSteelShimmer(ctx, now, [1760, 2637.02, 3951.07, 5274.04], 0.095, 0.28);
+  }
+
+  public playLightning(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    this.scheduleNoiseSlice(ctx, now, 0.055, 2800, 7200, 1600, 3.6, 0.16, true);
+    this.scheduleSteelShimmer(ctx, now, [3135.96, 4698.63], 0.032, 0.065);
+  }
+
+  public playMeteorShatter(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    this.scheduleImpactThud(ctx, now, 165, 36, 0.1, 0.3);
+    this.scheduleNoiseSlice(ctx, now, 0.11, 1600, 5600, 1400, 2.4, 0.24, true);
+    this.scheduleSteelShimmer(ctx, now + 0.01, [1046.5, 1318.51, 1567.98, 2093, 2637.02], 0.075, 0.34);
+  }
 }
 
 export const sound = new SoundSynth();

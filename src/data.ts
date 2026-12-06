@@ -2,7 +2,9 @@ import {
   ActiveSkillDef,
   ArtifactDef,
   BiomeDef,
+  BladeRuneDef,
   BossArchetype,
+  MilestoneDef,
   SpiritBladeDef,
   SpiritPerkDef,
   SwordSkinDef,
@@ -1012,3 +1014,263 @@ export function getBossHpMultiplier(stage: number): number {
 export function getMonsterBaseGold(hp: number, stage: number): number {
   return Math.max(2, Math.ceil(Math.pow(hp, 0.9) * 0.22 + stage * 1.4));
 }
+
+export const BLADE_RUNES: BladeRuneDef[] = [
+  {
+    id: 'chain_lightning',
+    name: 'Stormchain Rune',
+    unlockSwordLevel: 15,
+    baseCost: 320,
+    costMult: 5.8,
+    maxLevel: 25,
+    color: '#38bdf8',
+    getEffectValue: (lvl) => 0.35 + Math.max(0, lvl - 1) * 0.16,
+    getDescription: (lvl) =>
+      `Manual slashes arc pixel lightning across up to 4 enemies for ${Math.round((0.35 + Math.max(0, lvl - 1) * 0.16) * 100)}% Slash Damage.`,
+  },
+  {
+    id: 'cinderburn',
+    name: 'Cinderbrand Rune',
+    unlockSwordLevel: 40,
+    baseCost: 4800,
+    costMult: 6.2,
+    maxLevel: 25,
+    color: '#fb923c',
+    getEffectValue: (lvl) => 0.45 + Math.max(0, lvl - 1) * 0.2,
+    getDescription: (lvl) =>
+      `Ignites slashed foes for ${Math.round((0.45 + Math.max(0, lvl - 1) * 0.2) * 100)}% Slash DPS over 3s & blasts nearby foes on kill.`,
+  },
+  {
+    id: 'frostshatter',
+    name: 'Rimeshatter Rune',
+    unlockSwordLevel: 75,
+    baseCost: 68000,
+    costMult: 6.6,
+    maxLevel: 20,
+    color: '#67e8f9',
+    getEffectValue: (lvl) => 0.3 + Math.max(0, lvl - 1) * 0.14,
+    getDescription: (lvl) =>
+      `Crits chill foes (-35% speed) and deal +${Math.round((0.3 + Math.max(0, lvl - 1) * 0.14) * 100)}% shatter damage to chilled or stunned foes.`,
+  },
+  {
+    id: 'echo_slash',
+    name: 'Phantom Echo Rune',
+    unlockSwordLevel: 120,
+    baseCost: 950000,
+    costMult: 7.4,
+    maxLevel: 15,
+    color: '#c084fc',
+    getEffectValue: (lvl) => Math.min(0.65, 0.18 + Math.max(0, lvl - 1) * 0.035),
+    getDescription: (lvl) =>
+      `${Math.round(Math.min(0.65, 0.18 + Math.max(0, lvl - 1) * 0.035) * 100)}% chance on manual slashes & Big Slashes to unleash a 75%-power twin Echo Slash.`,
+  },
+];
+
+export function getRuneUpgradeCost(rune: BladeRuneDef, currentLevel: number): number {
+  return Math.floor(rune.baseCost * Math.pow(rune.costMult, currentLevel));
+}
+
+export const BESTIARY_SPECIES: Array<{
+  archetype: BossArchetype;
+  title: string;
+  habitat: string;
+  primaryColor: string;
+  secondaryColor: string;
+  eyeColor: string;
+}> = [
+  {
+    archetype: 'golem',
+    title: 'Runestone Golem',
+    habitat: 'Whispering Wilds',
+    primaryColor: '#475569',
+    secondaryColor: '#334155',
+    eyeColor: '#34d399',
+  },
+  {
+    archetype: 'arachne',
+    title: 'Gloomweaver Arachne',
+    habitat: 'Sunken Catacombs',
+    primaryColor: '#4c1d95',
+    secondaryColor: '#2e1065',
+    eyeColor: '#a3e635',
+  },
+  {
+    archetype: 'wyvern',
+    title: 'Cinderwing Hellkite',
+    habitat: 'Cinderjaw Caldera',
+    primaryColor: '#b91c1c',
+    secondaryColor: '#7f1d1d',
+    eyeColor: '#fde047',
+  },
+  {
+    archetype: 'lich',
+    title: 'Undying Archlich',
+    habitat: 'Sunken Catacombs',
+    primaryColor: '#581c87',
+    secondaryColor: '#3b0764',
+    eyeColor: '#2dd4bf',
+  },
+  {
+    archetype: 'frostgiant',
+    title: 'Rimecrown Jotunn',
+    habitat: 'Rimecrown Citadel',
+    primaryColor: '#0284c7',
+    secondaryColor: '#0c4a6e',
+    eyeColor: '#e0f2fe',
+  },
+  {
+    archetype: 'kraken',
+    title: 'Maelstrom Kraken',
+    habitat: 'Maelstrom Trench',
+    primaryColor: '#0e7490',
+    secondaryColor: '#164e63',
+    eyeColor: '#fde047',
+  },
+  {
+    archetype: 'colossus',
+    title: 'Clockwork Colossus',
+    habitat: 'Clockwork Bastion',
+    primaryColor: '#b45309',
+    secondaryColor: '#78350f',
+    eyeColor: '#38bdf8',
+  },
+  {
+    archetype: 'seraph',
+    title: 'Astral Ophanim',
+    habitat: 'Astral Rift Sanctum',
+    primaryColor: '#4f46e5',
+    secondaryColor: '#312e81',
+    eyeColor: '#fde047',
+  },
+  {
+    archetype: 'mimic',
+    title: 'Gilded Treasure Mimic',
+    habitat: 'All Hunting Grounds',
+    primaryColor: '#d97706',
+    secondaryColor: '#78350f',
+    eyeColor: '#fde047',
+  },
+];
+
+export const HUNTER_MILESTONES: MilestoneDef[] = [
+  {
+    id: 'slay_50',
+    name: 'Bloodied Edge',
+    description: 'Slay 50 Monsters across the realms.',
+    bonusType: 'allDmg',
+    bonusValue: 0.15,
+    bonusLabel: '+15% All Damage',
+    relicReward: 1,
+    getProgress: (s) => ({ cur: s.stats.monstersSlain, target: 50 }),
+  },
+  {
+    id: 'slashes_500',
+    name: 'Relentless Steel',
+    description: 'Perform 500 manual sword slashes.',
+    bonusType: 'slashDmg',
+    bonusValue: 0.25,
+    bonusLabel: '+25% Slash Damage',
+    relicReward: 1,
+    getProgress: (s) => ({ cur: s.stats.totalSlashes, target: 500 }),
+  },
+  {
+    id: 'combo_30',
+    name: 'Whirlwind Tempo',
+    description: 'Reach a 30-Hit Slash Combo.',
+    bonusType: 'critChance',
+    bonusValue: 0.04,
+    bonusLabel: '+4% Crit Chance',
+    relicReward: 2,
+    getProgress: (s) => ({ cur: s.stats.bestCombo ?? 0, target: 30 }),
+  },
+  {
+    id: 'weakspot_20',
+    name: 'Heartseeker',
+    description: 'Shatter 20 Weak Spot reticles.',
+    bonusType: 'weakSpot',
+    bonusValue: 0.3,
+    bonusLabel: '+30% Weak Spot Damage',
+    relicReward: 2,
+    getProgress: (s) => ({ cur: s.stats.weakSpotsHit, target: 20 }),
+  },
+  {
+    id: 'parry_5',
+    name: 'Spellbreaker Parry',
+    description: 'Deflect 5 Boss Orbs back into Bosses.',
+    bonusType: 'critMult',
+    bonusValue: 0.5,
+    bonusLabel: '+50% Crit Damage',
+    relicReward: 3,
+    getProgress: (s) => ({ cur: s.stats.orbsParried ?? 0, target: 5 }),
+  },
+  {
+    id: 'meteor_3',
+    name: 'Starfall Harvester',
+    description: 'Slice open 3 Falling Star Caches in midair.',
+    bonusType: 'goldMult',
+    bonusValue: 0.3,
+    bonusLabel: '+30% Gold Dropped',
+    relicReward: 3,
+    getProgress: (s) => ({ cur: s.stats.meteorsSliced ?? 0, target: 3 }),
+  },
+  {
+    id: 'stage_15',
+    name: 'Catacomb Vanguard',
+    description: 'Conquer Stage 15.',
+    bonusType: 'allDmg',
+    bonusValue: 0.3,
+    bonusLabel: '+30% All Damage',
+    relicReward: 4,
+    getProgress: (s) => ({ cur: s.highestStage, target: 15 }),
+  },
+  {
+    id: 'bosses_25',
+    name: 'Titan Executioner',
+    description: 'Slay 25 Stage Final Bosses.',
+    bonusType: 'slashDmg',
+    bonusValue: 0.45,
+    bonusLabel: '+45% Slash Damage',
+    relicReward: 5,
+    getProgress: (s) => ({ cur: s.stats.bossesSlain, target: 25 }),
+  },
+  {
+    id: 'combo_75',
+    name: 'Unbroken Tempest',
+    description: 'Reach a 75-Hit Slash Combo.',
+    bonusType: 'critChance',
+    bonusValue: 0.06,
+    bonusLabel: '+6% Crit Chance',
+    relicReward: 6,
+    getProgress: (s) => ({ cur: s.stats.bestCombo ?? 0, target: 75 }),
+  },
+  {
+    id: 'parry_25',
+    name: 'Aegis Sovereign',
+    description: 'Deflect 25 Boss Orbs back into Bosses.',
+    bonusType: 'critMult',
+    bonusValue: 1.0,
+    bonusLabel: '+100% Crit Damage',
+    relicReward: 8,
+    getProgress: (s) => ({ cur: s.stats.orbsParried ?? 0, target: 25 }),
+  },
+  {
+    id: 'stage_100',
+    name: 'Hundredth Horizon',
+    description: 'Conquer Stage 100.',
+    bonusType: 'allDmg',
+    bonusValue: 0.75,
+    bonusLabel: '+75% All Damage',
+    relicReward: 15,
+    getProgress: (s) => ({ cur: s.highestStage, target: 100 }),
+  },
+  {
+    id: 'stage_500',
+    name: 'Zenith Ascendant',
+    description: 'Reach Stage 500 and claim the Zenith.',
+    bonusType: 'allDmg',
+    bonusValue: 2.0,
+    bonusLabel: '+200% All Damage',
+    relicReward: 50,
+    getProgress: (s) => ({ cur: s.highestStage, target: 500 }),
+  },
+];

@@ -3,6 +3,9 @@ import { sound } from './audio';
 import {
   ACTIVE_SKILLS,
   ARTIFACTS,
+  BESTIARY_SPECIES,
+  BLADE_RUNES,
+  HUNTER_MILESTONES,
   SPIRIT_BLADES,
   SWORD_SKINS,
   getBiomeForStage,
@@ -15,6 +18,7 @@ import { formatNumber, formatPercent, formatTime } from './format';
 import { GameRenderer } from './renderer';
 import {
   getArtifactPixelIconUrl,
+  getBestiaryPortraitDataUrl,
   getPixelUiIconUrl,
   getSpiritPixelIconUrl,
   getSwordPreviewDataUrl,
@@ -44,6 +48,7 @@ const bossToggleLabelEl = document.getElementById('boss-toggle-label')!;
 
 const monsterNameEl = document.getElementById('monster-name')!;
 const monsterEpithetEl = document.getElementById('monster-epithet')!;
+const activeBoonsRowEl = document.getElementById('active-boons-row')!;
 const waveBadgeEl = document.getElementById('wave-badge')!;
 const hpBarOuterEl = document.getElementById('hp-bar-outer')!;
 const hpBarFillEl = document.getElementById('hp-bar-fill')!;
@@ -240,7 +245,7 @@ function toggleMute(): void {
 
 muteBtn.addEventListener('click', toggleMute);
 settingsBtn.addEventListener('click', openSettingsModal);
-statsBtn.addEventListener('click', openStatsModal);
+statsBtn.addEventListener('click', () => openStatsModal('milestones'));
 
 modalBackdropEl.addEventListener('click', (e) => {
   if (e.target === modalBackdropEl) closeModal();
@@ -459,7 +464,86 @@ function buildBladeTab(): void {
     setIronButtonState(buyBtn, 'state-ready', canAfford);
   });
 
-  // 2. Auto-Firing Blade Skills
+  // 2. Elemental Blade Runes (Passive Combat Enchantments!)
+  const runeHeading = document.createElement('div');
+  runeHeading.className = 'section-heading';
+  runeHeading.textContent = 'ELEMENTAL BLADE RUNES (ON-SLASH ENCHANTMENTS)';
+  upgradeListEl.appendChild(runeHeading);
+
+  for (const rune of BLADE_RUNES) {
+    const rCard = document.createElement('div');
+    rCard.className = 'upgrade-card';
+
+    const rLeft = document.createElement('div');
+    rLeft.className = 'card-left';
+
+    const rBadge = document.createElement('div');
+    rBadge.className = 'card-badge';
+    const rIcon = document.createElement('img');
+    rIcon.className = 'pixel-icon-md';
+    rIcon.src = getPixelUiIconUrl(rune.id);
+    rIcon.alt = '';
+    rBadge.appendChild(rIcon);
+
+    const rInfo = document.createElement('div');
+    rInfo.className = 'card-info';
+    const rTitleRow = document.createElement('div');
+    rTitleRow.className = 'card-title-row';
+    const rTitle = document.createElement('span');
+    rTitle.className = 'card-title';
+    rTitle.textContent = rune.name;
+    const rLvl = document.createElement('span');
+    rLvl.className = 'card-lvl';
+    rTitleRow.append(rTitle, rLvl);
+
+    const rSub = document.createElement('div');
+    rSub.className = 'card-sub';
+    rInfo.append(rTitleRow, rSub);
+    rLeft.append(rBadge, rInfo);
+
+    const { btn: rBtn, top: rBtnTop, cost: rBtnCost } = makeIronBuyButton();
+    rBtn.addEventListener('click', () => {
+      if (engine.buyOrUpgradeRune(rune.id)) {
+        refreshLiveUpgradeValues();
+      }
+    });
+
+    rCard.append(rLeft, rBtn);
+    upgradeListEl.appendChild(rCard);
+
+    liveCardUpdaters.push(() => {
+      const curLvl = engine.state.runeLevels?.[rune.id] ?? 0;
+      const unlockedBySword = engine.state.swordLevel >= rune.unlockSwordLevel;
+      const isMax = curLvl >= rune.maxLevel;
+      const cost = engine.getRuneCost(rune);
+
+      rIcon.style.opacity = curLvl > 0 ? '1' : unlockedBySword ? '0.8' : '0.38';
+      rLvl.textContent =
+        curLvl > 0
+          ? isMax
+            ? `RANK ${curLvl} MAX`
+            : `RANK ${curLvl}/${rune.maxLevel}`
+          : `REQ LV.${rune.unlockSwordLevel}`;
+      rSub.textContent = rune.getDescription(Math.max(1, curLvl));
+
+      if (isMax) {
+        rBtnTop.textContent = 'MAXED';
+        rBtnCost.textContent = '-';
+        setIronButtonState(rBtn, 'state-muted', false);
+      } else if (!unlockedBySword) {
+        rBtnTop.textContent = 'LOCKED';
+        rBtnCost.textContent = `LV.${rune.unlockSwordLevel}`;
+        setIronButtonState(rBtn, 'state-muted', false);
+      } else {
+        const can = engine.state.gold >= cost;
+        rBtnTop.textContent = curLvl === 0 ? 'INSCRIBE' : 'RANK +1';
+        rBtnCost.textContent = `${formatNumber(cost)} G`;
+        setIronButtonState(rBtn, 'state-ready', can);
+      }
+    });
+  }
+
+  // 3. Auto-Firing Blade Skills
   const heading = document.createElement('div');
   heading.className = 'section-heading';
   heading.textContent = 'AUTO-FIRING BLADE SKILLS';
@@ -902,6 +986,7 @@ function refreshLiveUpgradeValues(): void {
 
 function closeModal(): void {
   modalBackdropEl.classList.add('hidden');
+  modalCardEl.classList.remove('ledger-modal');
   resetConfirmArmed = false;
 }
 
@@ -1049,29 +1134,109 @@ function openSettingsModal(): void {
   });
 }
 
-function openStatsModal(): void {
+function openStatsModal(section: 'milestones' | 'bestiary' = 'milestones'): void {
   const s = engine.state.stats;
+  modalCardEl.classList.add('ledger-modal');
+
+  const unlockedCount = engine.state.unlockedMilestones.length;
+  const bestiaryBonusPct = Math.round(engine.getBestiaryAllDamageBonus() * 100);
+
+  let bodyHtml = '';
+  if (section === 'milestones') {
+    const cardsHtml = HUNTER_MILESTONES.map((ms) => {
+      const isDone = engine.state.unlockedMilestones.includes(ms.id);
+      const prog = ms.getProgress(engine.state);
+      const pct = Math.max(0, Math.min(100, (prog.cur / Math.max(1, prog.target)) * 100));
+      return `
+        <div class="milestone-card ${isDone ? 'is-unlocked' : ''}">
+          <div class="milestone-top">
+            <span class="milestone-name">${ms.name}</span>
+            <span class="milestone-reward">${ms.bonusLabel} / +${ms.relicReward} REL</span>
+          </div>
+          <div class="milestone-desc">${ms.description}</div>
+          <div class="milestone-bar-row">
+            <div class="milestone-bar">
+              <div class="milestone-bar-fill" style="width:${isDone ? 100 : pct}%"></div>
+            </div>
+            <span class="milestone-prog-text">${
+              isDone ? 'CLAIMED' : `${formatNumber(prog.cur)} / ${formatNumber(prog.target)}`
+            }</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyHtml = `
+      <div class="section-heading" style="margin-bottom:6px;">
+        PERMANENT HUNT TROPHIES (${unlockedCount} / ${HUNTER_MILESTONES.length} UNLOCKED)
+      </div>
+      <div class="milestone-list">${cardsHtml}</div>
+    `;
+  } else {
+    const speciesHtml = BESTIARY_SPECIES.map((sp) => {
+      const kills = engine.state.bestiaryKills?.[sp.archetype] ?? 0;
+      const mastery = engine.getSpeciesMasteryTier(kills);
+      const portraitUrl = getBestiaryPortraitDataUrl(
+        sp.archetype,
+        sp.primaryColor,
+        sp.secondaryColor,
+        sp.eyeColor
+      );
+      return `
+        <div class="bestiary-card ${kills > 0 ? 'discovered' : 'undiscovered'}">
+          <img class="bestiary-portrait" src="${portraitUrl}" alt="" />
+          <div class="bestiary-meta">
+            <div class="bestiary-title">${kills > 0 ? sp.title : 'UNKNOWN TITAN'}</div>
+            <div class="bestiary-sub">${sp.habitat} / ${formatNumber(kills)} Slain</div>
+            <div class="bestiary-tier tier-${mastery.tier}">${mastery.label}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyHtml = `
+      <div class="section-heading" style="margin-bottom:6px;">
+        MONSTER BESTIARY (MASTERY BONUS: +${bestiaryBonusPct}% ALL DMG)
+      </div>
+      <div class="bestiary-grid">${speciesHtml}</div>
+
+      <div class="section-heading" style="margin:10px 0 6px;">COMBAT RECORDS</div>
+      <div class="stats-grid">
+        <div class="stats-item"><span>Highest Stage</span><strong>STAGE ${engine.state.highestStage}</strong></div>
+        <div class="stats-item"><span>Best Slash Combo</span><strong>${formatNumber(s.bestCombo ?? 0)} HIT</strong></div>
+        <div class="stats-item"><span>Boss Orbs Parried</span><strong>${formatNumber(s.orbsParried ?? 0)}</strong></div>
+        <div class="stats-item"><span>Starfalls Sliced</span><strong>${formatNumber(s.meteorsSliced ?? 0)}</strong></div>
+        <div class="stats-item"><span>Total Sword Slashes</span><strong>${formatNumber(s.totalSlashes)}</strong></div>
+        <div class="stats-item"><span>Weak Spots Shattered</span><strong>${formatNumber(s.weakSpotsHit)}</strong></div>
+        <div class="stats-item"><span>Monsters Slain</span><strong>${formatNumber(s.monstersSlain)}</strong></div>
+        <div class="stats-item"><span>Bosses Slain</span><strong>${formatNumber(s.bossesSlain)}</strong></div>
+        <div class="stats-item"><span>Hunt Ascensions</span><strong>${engine.state.prestiges}</strong></div>
+        <div class="stats-item"><span>Crit Multiplier</span><strong>x${engine.getCritMultiplier().toFixed(2)}</strong></div>
+      </div>
+    `;
+  }
+
   modalCardEl.innerHTML = `
     <div class="modal-head-row">
       <div>
         <span class="iron-tag">HUNTER LEDGER</span>
-        <h2 class="plate-heading">RECORDS</h2>
+        <h2 class="plate-heading">${section === 'milestones' ? 'MILESTONES' : 'BESTIARY'}</h2>
       </div>
       <button type="button" class="iron-btn iron-icon-btn" id="modal-close-x" aria-label="Close">
         ${X_ICON_SVG}
       </button>
     </div>
 
-    <div class="stats-grid">
-      <div class="stats-item"><span>Highest Stage</span><strong>STAGE ${engine.state.highestStage}</strong></div>
-      <div class="stats-item"><span>Total Sword Slashes</span><strong>${formatNumber(s.totalSlashes)}</strong></div>
-      <div class="stats-item"><span>Critical Slashes</span><strong>${formatNumber(s.totalCrits)}</strong></div>
-      <div class="stats-item"><span>Weak Spots Shattered</span><strong>${formatNumber(s.weakSpotsHit)}</strong></div>
-      <div class="stats-item"><span>Monsters Slain</span><strong>${formatNumber(s.monstersSlain)}</strong></div>
-      <div class="stats-item"><span>Bosses Slain</span><strong>${formatNumber(s.bossesSlain)}</strong></div>
-      <div class="stats-item"><span>Hunt Ascensions</span><strong>${engine.state.prestiges}</strong></div>
-      <div class="stats-item"><span>Crit Multiplier</span><strong>x${engine.getCritMultiplier().toFixed(2)}</strong></div>
+    <div class="ledger-tabs">
+      <button type="button" id="ledger-tab-milestones" class="forge-tab ${section === 'milestones' ? 'active' : ''}">
+        MILESTONES (${unlockedCount}/${HUNTER_MILESTONES.length})
+      </button>
+      <button type="button" id="ledger-tab-bestiary" class="forge-tab ${section === 'bestiary' ? 'active' : ''}">
+        BESTIARY &amp; RECORDS
+      </button>
     </div>
+
+    ${bodyHtml}
 
     <div class="modal-footer-row" style="justify-content:flex-end;">
       <button type="button" class="iron-btn iron-btn-sm state-ready" id="stats-ok-btn">CLOSE</button>
@@ -1080,6 +1245,12 @@ function openStatsModal(): void {
   modalBackdropEl.classList.remove('hidden');
   document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
   document.getElementById('stats-ok-btn')?.addEventListener('click', closeModal);
+  document
+    .getElementById('ledger-tab-milestones')
+    ?.addEventListener('click', () => openStatsModal('milestones'));
+  document
+    .getElementById('ledger-tab-bestiary')
+    ?.addEventListener('click', () => openStatsModal('bestiary'));
 }
 
 function openPrestigeModal(): void {
@@ -1102,7 +1273,7 @@ function openPrestigeModal(): void {
       </p>
       <p class="card-sub" style="margin-top:8px;">
         + Unlocked Pixel Sword Cursors stay forever.<br/>
-        + Ancient Artifacts &amp; Relics stay forever.
+        + Ancient Artifacts, Relics, Milestones &amp; Bestiary Mastery stay forever.
       </p>
     </div>
 
@@ -1214,6 +1385,31 @@ function updateFastHud(): void {
   } else {
     comboPillEl.textContent = `${engine.comboCount} HIT`;
     comboPillEl.classList.remove('hot-combo');
+  }
+
+  // Active Starfall Boon countdown chips!
+  const gBoon = Math.ceil(engine.activeBoons.gold_frenzy);
+  const sBoon = Math.ceil(engine.activeBoons.shadow_clone);
+  const oBoon = Math.ceil(engine.activeBoons.overcharge);
+  if (gBoon > 0 || sBoon > 0 || oBoon > 0) {
+    activeBoonsRowEl.classList.remove('hidden');
+    const chips: string[] = [];
+    if (gBoon > 0) {
+      chips.push(`<span class="boon-chip boon-gold">GOLD X3 ${gBoon}S</span>`);
+    }
+    if (sBoon > 0) {
+      chips.push(`<span class="boon-chip boon-twin">SHADOW TWIN ${sBoon}S</span>`);
+    }
+    if (oBoon > 0) {
+      chips.push(`<span class="boon-chip boon-overcharge">OVERCHARGE ${oBoon}S</span>`);
+    }
+    const nextHtml = chips.join('');
+    if (activeBoonsRowEl.innerHTML !== nextHtml) {
+      activeBoonsRowEl.innerHTML = nextHtml;
+    }
+  } else if (!activeBoonsRowEl.classList.contains('hidden')) {
+    activeBoonsRowEl.classList.add('hidden');
+    activeBoonsRowEl.innerHTML = '';
   }
 
   if (engine.justCollectedGold) {

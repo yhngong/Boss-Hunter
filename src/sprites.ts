@@ -1,4 +1,11 @@
-import { BossArchetype, MonsterInstance, SkillId, SwordBladeShape, SwordSkinDef } from './types';
+import {
+  BladeRuneId,
+  BossArchetype,
+  MonsterInstance,
+  SkillId,
+  SwordBladeShape,
+  SwordSkinDef,
+} from './types';
 
 const OUTLINE = '#141020';
 
@@ -460,7 +467,8 @@ export type PixelUiIconId =
   | 'trophy'
   | 'crit'
   | 'boss_skull'
-  | SkillId;
+  | SkillId
+  | BladeRuneId;
 
 const UI_ICON_DEFS: Record<PixelUiIconId, { pal: Record<string, string>; rows: string[] }> = {
   coin: {
@@ -751,6 +759,90 @@ const UI_ICON_DEFS: Record<PixelUiIconId, { pal: Record<string, string>; rows: s
       '.OPPWWWWWWWWPPO.',
       '..OOBBBBBBBBOO..',
       '....OOOOOOOO....',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  chain_lightning: {
+    pal: { O: OUTLINE, W: '#FFFFFF', C: '#67E8F9', B: '#0284C7' },
+    rows: [
+      '.......OOOOO....',
+      '......OCCWWCO...',
+      '.....OCCWWBCO...',
+      '....OCCWWBCO....',
+      '...OCCWWBOOO....',
+      '..OCCWWWWWWCO...',
+      '..OOOOOWWWBCO...',
+      '.....OCWWBCO....',
+      '....OCWWBCO.....',
+      '...OCWWBO.......',
+      '..OCWBO.........',
+      '..OCBO..........',
+      '..OOO...........',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  cinderburn: {
+    pal: { O: OUTLINE, W: '#FFFFFF', Y: '#FDE047', F: '#FB923C', R: '#EA580C' },
+    rows: [
+      '.......OO.......',
+      '......OFFO......',
+      '.....OFFYFO.....',
+      '....OFFYYFFO....',
+      '...OFFYWWYFFO...',
+      '..ORFFYWWYFFRO..',
+      '.ORFFYYWWYYFFRO.',
+      '.ORFFYYYYYYFFRO.',
+      '.ORRFFFFFFFFRRO.',
+      '..ORRRRRRRRRRO..',
+      '...OOOOOOOOOO...',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  frostshatter: {
+    pal: { O: OUTLINE, W: '#FFFFFF', L: '#BAE6FD', C: '#38BDF8', D: '#0369A1' },
+    rows: [
+      '.......OO.......',
+      '......OWWO......',
+      '..OO..OLL0..OO..'.replace('0', 'O'),
+      '.OLLO.OCCO.OLLO.',
+      '..OLLOOWWOOLLO..',
+      '...OOLWWWWLOO...',
+      '.OOLLWWWWWWLLOO.',
+      '...OOLWWWWLOO...',
+      '..OLLOOWWOOLLO..',
+      '.OCCO.OCCO.OCCO.',
+      '..OO..ODDO..OO..',
+      '......ODDO......',
+      '.......OO.......',
+      '................',
+      '................',
+      '................',
+    ],
+  },
+  echo_slash: {
+    pal: { O: OUTLINE, W: '#FFFFFF', L: '#E9D5FF', P: '#A855F7', D: '#6B21A8' },
+    rows: [
+      '....OOOOO.......',
+      '..OOLWWWLOO.....',
+      '.OLWWPPPPLOO....',
+      'OLWPPDOOOOOOO...',
+      'OLPDO..OOLWWLOO.',
+      'OLPO..OLWWPPPPLO',
+      '.OO..OLWPPDOOOOP',
+      '.....OLPDO....OO',
+      '.....OLPO.......',
+      '......OO........',
+      '................',
+      '................',
       '................',
       '................',
       '................',
@@ -1693,4 +1785,21 @@ export function getMonsterPixelSprites(m: MonsterInstance): {
   };
   monsterSpriteCache.set(key, pack);
   return pack;
+}
+
+const bestiaryUrlCache = new Map<string, string>();
+
+export function getBestiaryPortraitDataUrl(
+  archetype: BossArchetype,
+  primaryColor: string,
+  secondaryColor: string,
+  eyeColor: string
+): string {
+  const key = `${archetype}|${primaryColor}|${secondaryColor}|${eyeColor}`;
+  const cached = bestiaryUrlCache.get(key);
+  if (cached) return cached;
+  const c = buildMonsterPixelGrid(archetype, primaryColor, secondaryColor, eyeColor, true, false, 0);
+  const url = c.toDataURL();
+  bestiaryUrlCache.set(key, url);
+  return url;
 }

@@ -2,6 +2,9 @@ import { sound } from './audio';
 import {
   ACTIVE_SKILLS,
   ARTIFACTS,
+  BESTIARY_SPECIES,
+  BLADE_RUNES,
+  HUNTER_MILESTONES,
   SPIRIT_BLADES,
   SWORD_SKINS,
   getBaseSwordSlashDamage,
@@ -9,6 +12,7 @@ import {
   getBossHpMultiplier,
   getMonsterBaseGold,
   getMonsterBaseHp,
+  getRuneUpgradeCost,
   getSpiritPerkCost,
   getSpiritUpgradeCost,
   getSwordUpgradeCost,
@@ -17,17 +21,25 @@ import {
 import { formatNumber } from './format';
 import {
   ActiveSkillDef,
+  ArenaBoonId,
   ArtifactDef,
   ArtifactEffectType,
+  BladeRuneDef,
+  BladeRuneId,
+  BossOrb,
   BuyMode,
   CoinDrop,
   CursorTrailPoint,
   DyingMonsterGhost,
+  LightningBolt,
+  MilestoneDef,
   MonsterInstance,
   Particle,
+  QueuedEchoSlash,
   SaveData,
   SkillId,
   SkillRuntimeState,
+  SkyCacheMeteor,
   SlashArc,
   SpiritBladeDef,
   SwordSkinDef,
@@ -76,6 +88,15 @@ export class GameEngine {
   public coins: CoinDrop[] = [];
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
+  public bossOrbs: BossOrb[] = [];
+  public skyMeteors: SkyCacheMeteor[] = [];
+  public lightningBolts: LightningBolt[] = [];
+  private echoQueue: QueuedEchoSlash[] = [];
+  public activeBoons: Record<ArenaBoonId, number> = {
+    gold_frenzy: 0,
+    shadow_clone: 0,
+    overcharge: 0,
+  };
 
   // Screen shake
   public shakeIntensity = 0;
@@ -112,6 +133,9 @@ export class GameEngine {
   // Timers & accumulators
   private dpsSlashAccum = 0;
   private phantomSlashAccum = 0;
+  private burnTickAccum = 0;
+  private bossOrbCooldown = 2.6;
+  private skyMeteorCooldown = 12;
   private weakSpotCooldown = 2.4;
   private autoSaveAccum = 0;
   private uiDirty = true;
@@ -125,6 +149,7 @@ export class GameEngine {
     sound.setBgmVolume(this.state.bgmVolume ?? 0.5);
     sound.setVolume(this.state.sfxVolume ?? 0.8);
     this.checkSwordSkinUnlocks(true);
+    this.checkMilestones(true);
     this.spawnEncounter(false);
     this.seedAmbientParticles();
     this.processOfflineEarnings();
@@ -157,13 +182,24 @@ export class GameEngine {
       spiritLevels: {},
       unlockedPerks: {},
       skills,
+      runeLevels: {
+        chain_lightning: 0,
+        cinderburn: 0,
+        frostshatter: 0,
+        echo_slash: 0,
+      },
       artifacts: {},
+      unlockedMilestones: [],
+      bestiaryKills: {},
       stats: {
         totalSlashes: 0,
         totalCrits: 0,
         weakSpotsHit: 0,
         monstersSlain: 0,
         bossesSlain: 0,
+        orbsParried: 0,
+        meteorsSliced: 0,
+        bestCombo: 0,
       },
       muted: false,
       bgmVolume: 0.5,
@@ -193,9 +229,17 @@ export class GameEngine {
           ...defaults.skills,
           ...(parsed.skills ?? {}),
         },
+        runeLevels: {
+          ...defaults.runeLevels,
+          ...(parsed.runeLevels ?? {}),
+        },
         spiritLevels: { ...(parsed.spiritLevels ?? {}) },
         unlockedPerks: { ...(parsed.unlockedPerks ?? {}) },
         artifacts: { ...(parsed.artifacts ?? {}) },
+        unlockedMilestones: Array.isArray(parsed.unlockedMilestones)
+          ? parsed.unlockedMilestones
+          : [],
+        bestiaryKills: { ...(parsed.bestiaryKills ?? {}) },
         unlockedSwordIds: Array.isArray(parsed.unlockedSwordIds) && parsed.unlockedSwordIds.length > 0
           ? parsed.unlockedSwordIds
           : [SWORD_SKINS[0].id],
@@ -231,6 +275,11 @@ export class GameEngine {
     this.slashArcs = [];
     this.particles = [];
     this.dyingGhosts = [];
+    this.bossOrbs = [];
+    this.skyMeteors = [];
+    this.lightningBolts = [];
+    this.echoQueue = [];
+    this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     this.spawnEncounter(false);
     this.markUiDirty();
     this.saveState();
@@ -342,10 +391,71 @@ export class GameEngine {
     return sum;
   }
 
+  public getMilestoneBonusSum(type: MilestoneDef['bonusType']): number {
+    let sum = 0;
+    for (const ms of HUNTER_MILESTONES) {
+      if (ms.bonusType === type && this.state.unlockedMilestones.includes(ms.id)) {
+        sum += ms.bonusValue;
+      }
+    }
+    return sum;
+  }
+
+  public getSpeciesMasteryTier(kills: number): { tier: number; label: string; bonus: number } {
+    if (kills >= 200) return { tier: 3, label: 'GRANDMASTER (+15% ALL DMG)', bonus: 0.15 };
+    if (kills >= 50) return { tier: 2, label: 'SLAYER (+10% ALL DMG)', bonus: 0.1 };
+    if (kills >= 10) return { tier: 1, label: 'TRACKER (+5% ALL DMG)', bonus: 0.05 };
+    if (kills >= 1) return { tier: 0, label: 'SIGHTED', bonus: 0 };
+    return { tier: 0, label: 'UNDISCOVERED', bonus: 0 };
+  }
+
+  public getBestiaryAllDamageBonus(): number {
+    let sum = 0;
+    for (const sp of BESTIARY_SPECIES) {
+      const kills = this.state.bestiaryKills[sp.archetype] ?? 0;
+      sum += this.getSpeciesMasteryTier(kills).bonus;
+    }
+    return sum;
+  }
+
+  public checkMilestones(silent: boolean): void {
+    let newlyUnlocked: MilestoneDef | null = null;
+    for (const ms of HUNTER_MILESTONES) {
+      if (this.state.unlockedMilestones.includes(ms.id)) continue;
+      const prog = ms.getProgress(this.state);
+      if (prog.cur >= prog.target) {
+        this.state.unlockedMilestones.push(ms.id);
+        this.state.relics += ms.relicReward;
+        this.state.totalRelicsEarned += ms.relicReward;
+        newlyUnlocked = ms;
+      }
+    }
+    if (newlyUnlocked && !silent) {
+      sound.playPrestige();
+      this.showBanner(
+        'HUNTER MILESTONE UNLOCKED',
+        `${newlyUnlocked.name}: ${newlyUnlocked.bonusLabel} & +${newlyUnlocked.relicReward} Relics`,
+        '#fbbf24',
+        2.4
+      );
+      this.markUiDirty();
+    }
+  }
+
+  private recordCombo(added: number, timerDuration: number): void {
+    this.comboCount += added;
+    this.comboTimer = Math.max(this.comboTimer, timerDuration);
+    if (this.comboCount > (this.state.stats.bestCombo ?? 0)) {
+      this.state.stats.bestCombo = this.comboCount;
+    }
+    this.checkMilestones(false);
+  }
+
   public getAllDamageMultiplier(): number {
     return (
       (1 + this.getArtifactAllDamageBonus()) *
-      (1 + this.getSkinPassiveSum('allDmg'))
+      (1 + this.getSkinPassiveSum('allDmg')) *
+      (1 + this.getMilestoneBonusSum('allDmg') + this.getBestiaryAllDamageBonus())
     );
   }
 
@@ -381,6 +491,7 @@ export class GameEngine {
     const slashPerkMult = 1 + this.getPerkBonusSum('slashMult');
     const slashSkinMult = 1 + this.getSkinPassiveSum('slashDmg');
     const slashArtifactMult = 1 + this.getArtifactEffect('slashDamage');
+    const slashMilestoneMult = 1 + this.getMilestoneBonusSum('slashDmg');
 
     let activeBerserkMult = 1;
     const berserk = this.state.skills.berserker_blade;
@@ -388,19 +499,21 @@ export class GameEngine {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'berserker_blade')!;
       activeBerserkMult += def.getEffectValue(berserk.level);
     }
+    const overchargeMult = this.activeBoons.overcharge > 0 ? 2.0 : 1.0;
 
     const coreSlash =
       baseSword *
       slashPerkMult *
       slashSkinMult *
       slashArtifactMult *
+      slashMilestoneMult *
       this.getAllDamageMultiplier();
 
     // Tap Titans signature mechanic: % of Total Spirit DPS feeds directly into Slash Damage!
     const dpsFeedRatio = this.getPerkBonusSum('dpsToSlash');
     const dpsAdded = this.getTotalSpiritDps() * dpsFeedRatio;
 
-    return Math.max(1, (coreSlash + dpsAdded) * activeBerserkMult);
+    return Math.max(1, (coreSlash + dpsAdded) * activeBerserkMult * overchargeMult);
   }
 
   public getCritChance(): number {
@@ -408,7 +521,9 @@ export class GameEngine {
       0.05 +
       this.getSkinPassiveSum('critChance') +
       this.getPerkBonusSum('critChance') +
-      this.getArtifactEffect('critChance');
+      this.getArtifactEffect('critChance') +
+      this.getMilestoneBonusSum('critChance') +
+      (this.activeBoons.overcharge > 0 ? 0.25 : 0);
 
     const keen = this.state.skills.keen_edge;
     if (keen && keen.level > 0 && keen.activeRemaining > 0) {
@@ -423,12 +538,14 @@ export class GameEngine {
       2.0 +
       this.getSkinPassiveSum('critMult') +
       this.getPerkBonusSum('critDamage') +
-      this.getArtifactEffect('critDamage')
+      this.getArtifactEffect('critDamage') +
+      this.getMilestoneBonusSum('critMult')
     );
   }
 
   public getWeakSpotMultiplier(): number {
-    let mult = 1.55 + this.getArtifactEffect('weakSpotBonus');
+    let mult =
+      1.55 + this.getArtifactEffect('weakSpotBonus') + this.getMilestoneBonusSum('weakSpot');
     const radar = this.state.skills.weakpoint_radar;
     if (radar && radar.level > 0 && radar.activeRemaining > 0) {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'weakpoint_radar')!;
@@ -438,10 +555,13 @@ export class GameEngine {
   }
 
   public getGoldMultiplier(): number {
+    const frenzyMult = this.activeBoons.gold_frenzy > 0 ? 3.0 : 1.0;
     return (
       (1 + this.getSkinPassiveSum('goldMult')) *
       (1 + this.getPerkBonusSum('goldMult')) *
-      (1 + this.getArtifactEffect('goldBonus'))
+      (1 + this.getArtifactEffect('goldBonus')) *
+      (1 + this.getMilestoneBonusSum('goldMult')) *
+      frenzyMult
     );
   }
 
@@ -622,9 +742,26 @@ export class GameEngine {
         pack.push(unit);
       }
 
+      // Rare Elite Gilded Champion inside normal waves (hidden HP, golden pixel aura, 5x Gold)!
+      if (!isMimic && this.state.stage >= 2 && pack.length > 0 && Math.random() < 0.22) {
+        const champ = pack[Math.floor(Math.random() * pack.length)];
+        champ.isChampion = true;
+        champ.scale *= 1.18;
+        champ.maxHp = Math.round(champ.maxHp * 2.0);
+        champ.hp = champ.maxHp;
+        champ.goldReward = Math.ceil(champ.goldReward * 5.0);
+        champ.primaryColor = '#facc15';
+        champ.secondaryColor = '#b45309';
+        champ.eyeColor = '#ffffff';
+        champ.auraColor = '#fde047';
+      }
+
       this.monsters = pack;
       this.fallbackMonster = pack[0];
     }
+
+    this.bossOrbs = [];
+    this.bossOrbCooldown = 2.4 + Math.random() * 1.1;
 
     if (isBoss) {
       this.bossTimerMax = this.getBossDuration();
@@ -741,9 +878,10 @@ export class GameEngine {
       return;
     }
 
-    // If sword is already spinning from a held circle, check if mouse connects with any enemy!
+    // If sword is already spinning from a held circle, check if mouse connects with any enemy, orb, or starfall!
     if (this.swordSpinActive) {
       if (this.spinArmDelay <= 0) {
+        this.tryParryOrbsAndSliceMeteors([{ x, y }], 54);
         const hitTarget = this.findClosestMonsterInReach(x, y, 44);
         if (hitTarget) {
           this.performSpinningSwordStrike(x, y, hitTarget);
@@ -835,6 +973,318 @@ export class GameEngine {
     return false;
   }
 
+  private shatterSkyMeteor(meteor: SkyCacheMeteor): void {
+    sound.playMeteorShatter();
+    this.shakeIntensity = Math.max(this.shakeIntensity, 12);
+    this.spawnDeathExplosion(meteor.x, meteor.y, meteor.color, '#ffffff', 24);
+    this.state.stats.meteorsSliced = (this.state.stats.meteorsSliced ?? 0) + 1;
+    this.recordCombo(3, 2.6);
+
+    if (meteor.boonType === 'gold_frenzy') {
+      this.activeBoons.gold_frenzy = 20;
+      const baseHp = getMonsterBaseHp(this.state.stage);
+      const cacheGold = Math.max(
+        10,
+        Math.ceil(getMonsterBaseGold(baseHp, this.state.stage) * this.getGoldMultiplier() * 3.5)
+      );
+      this.spawnCoins(meteor.x, meteor.y, cacheGold, 14);
+      this.showBanner('STARFALL BOON: GOLD FRENZY', '3x Gold Dropped for 20s', '#facc15', 2.2);
+    } else if (meteor.boonType === 'shadow_clone') {
+      this.activeBoons.shadow_clone = 18;
+      this.showBanner(
+        'STARFALL BOON: SHADOW TWIN',
+        'Every Manual Slash Unleashes a Twin Echo for 18s',
+        '#c084fc',
+        2.2
+      );
+    } else if (meteor.boonType === 'overcharge') {
+      this.activeBoons.overcharge = 18;
+      for (const sk of ACTIVE_SKILLS) {
+        if (this.state.skills[sk.id]?.level > 0) {
+          this.state.skills[sk.id].cooldownRemaining = 0;
+        }
+      }
+      this.showBanner(
+        'STARFALL BOON: OVERCHARGE',
+        '+100% Slash Dmg, +25% Crit & Skills Ready',
+        '#38bdf8',
+        2.2
+      );
+    } else {
+      const relics = Math.max(1, Math.ceil(1 + this.state.stage / 12));
+      this.state.relics += relics;
+      this.state.totalRelicsEarned += relics;
+      this.showBanner(
+        'ASTRAL RELIC CACHE',
+        `+${formatNumber(relics)} Boss Relics Claimed`,
+        '#f472b6',
+        2.4
+      );
+    }
+    this.markUiDirty();
+  }
+
+  private tryParryOrbsAndSliceMeteors(
+    points: Array<{ x: number; y: number }>,
+    extraReach: number
+  ): boolean {
+    let hitAny = false;
+
+    for (const orb of this.bossOrbs) {
+      if (orb.parried) continue;
+      let hitOrb = false;
+      for (const p of points) {
+        if (Math.hypot(p.x - orb.x, p.y - orb.y) <= orb.radius + extraReach) {
+          hitOrb = true;
+          break;
+        }
+      }
+      if (hitOrb) {
+        orb.parried = true;
+        orb.color = '#38bdf8';
+        orb.coreColor = '#fef08a';
+        const boss = this.monsters[0];
+        if (boss) {
+          const dx = boss.x - orb.x;
+          const dy = boss.y - orb.y;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          orb.vx = (dx / dist) * 940;
+          orb.vy = (dy / dist) * 940;
+        } else {
+          orb.vx = -orb.vx * 3;
+          orb.vy = -orb.vy * 3;
+        }
+        sound.playParry();
+        this.shakeIntensity = Math.max(this.shakeIntensity, 9);
+        this.state.stats.orbsParried = (this.state.stats.orbsParried ?? 0) + 1;
+        this.recordCombo(5, 2.8);
+        this.spawnHitParticles(orb.x, orb.y, '#67e8f9', 16);
+        hitAny = true;
+      }
+    }
+
+    for (let i = this.skyMeteors.length - 1; i >= 0; i--) {
+      const meteor = this.skyMeteors[i];
+      let hitMeteor = false;
+      for (const p of points) {
+        if (Math.hypot(p.x - meteor.x, p.y - meteor.y) <= meteor.radius + extraReach) {
+          hitMeteor = true;
+          break;
+        }
+      }
+      if (hitMeteor) {
+        this.skyMeteors.splice(i, 1);
+        this.shatterSkyMeteor(meteor);
+        hitAny = true;
+      }
+    }
+
+    return hitAny;
+  }
+
+  private buildJaggedSegment(
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    jitter = 18
+  ): Array<{ x: number; y: number }> {
+    const steps = 4;
+    const pts: Array<{ x: number; y: number }> = [{ x: ax, y: ay }];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const offset = (Math.random() - 0.5) * 2 * jitter;
+      pts.push({
+        x: ax + dx * t + nx * offset,
+        y: ay + dy * t + ny * offset,
+      });
+    }
+    pts.push({ x: bx, y: by });
+    return pts;
+  }
+
+  private triggerChainLightning(
+    startMonster: MonsterInstance,
+    originX: number,
+    originY: number,
+    boltLvl: number
+  ): void {
+    const boltDef = BLADE_RUNES.find((r) => r.id === 'chain_lightning')!;
+    const boltDmg = Math.max(1, Math.round(this.getSlashDamage() * boltDef.getEffectValue(boltLvl)));
+    const alive = this.monsters.filter((u) => u.hp > 0);
+    if (alive.length === 0) return;
+
+    const chainTargets: MonsterInstance[] = [startMonster];
+    const remaining = alive
+      .filter((u) => u !== startMonster)
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - startMonster.x, a.y - startMonster.y) -
+          Math.hypot(b.x - startMonster.x, b.y - startMonster.y)
+      );
+    for (let i = 0; i < Math.min(3, remaining.length); i++) {
+      chainTargets.push(remaining[i]);
+    }
+
+    const boltPoints: Array<{ x: number; y: number }> = [];
+    let prevX = originX;
+    let prevY = originY;
+
+    if (chainTargets.length === 1) {
+      const boss = chainTargets[0];
+      const r = this.arena.monsterRadius * boss.scale * 0.55;
+      const oppX = boss.x + (boss.x - originX >= 0 ? r : -r);
+      const oppY = boss.y + (Math.random() - 0.5) * r;
+      boltPoints.push(...this.buildJaggedSegment(originX, originY, boss.x, boss.y, 14));
+      boltPoints.push(...this.buildJaggedSegment(boss.x, boss.y, oppX, oppY, 16).slice(1));
+    } else {
+      for (const tgt of chainTargets) {
+        const seg = this.buildJaggedSegment(prevX, prevY, tgt.x, tgt.y, 16);
+        if (boltPoints.length > 0) seg.shift();
+        boltPoints.push(...seg);
+        prevX = tgt.x;
+        prevY = tgt.y;
+      }
+    }
+
+    if (this.lightningBolts.length < 10) {
+      this.lightningBolts.push({
+        points: boltPoints,
+        color: '#67e8f9',
+        life: 0,
+        maxLife: 0.2,
+      });
+    }
+    sound.playLightning();
+
+    for (const tgt of chainTargets) {
+      if (tgt.hp > 0) {
+        this.applyDamageToMonster(boltDmg, tgt.x, tgt.y, false, false, 0, false, false, tgt);
+      }
+    }
+  }
+
+  private applyBladeRunesToHit(
+    m: MonsterInstance,
+    baseDmg: number,
+    isCrit: boolean,
+    hitX: number,
+    hitY: number,
+    isPrimaryTarget: boolean
+  ): number {
+    let modifiedDmg = baseDmg;
+
+    const frostLvl = this.state.runeLevels?.frostshatter ?? 0;
+    if (frostLvl > 0) {
+      const frostDef = BLADE_RUNES.find((r) => r.id === 'frostshatter')!;
+      if ((m.chillTimer ?? 0) > 0 || m.stunTimer > 0) {
+        modifiedDmg = Math.round(modifiedDmg * (1 + frostDef.getEffectValue(frostLvl)));
+        this.spawnHitParticles(hitX, hitY, '#67e8f9', 6);
+      }
+      if (isCrit) {
+        m.chillTimer = Math.max(m.chillTimer ?? 0, 2.8);
+      }
+    }
+
+    const burnLvl = this.state.runeLevels?.cinderburn ?? 0;
+    if (burnLvl > 0) {
+      const burnDef = BLADE_RUNES.find((r) => r.id === 'cinderburn')!;
+      m.burnTimer = 3.0;
+      m.burnDps = Math.max(1, (this.getSlashDamage() * burnDef.getEffectValue(burnLvl)) / 3.0);
+    }
+
+    if (isPrimaryTarget) {
+      const boltLvl = this.state.runeLevels?.chain_lightning ?? 0;
+      if (boltLvl > 0 && m.hp > 0) {
+        this.triggerChainLightning(m, hitX, hitY, boltLvl);
+      }
+    }
+
+    return modifiedDmg;
+  }
+
+  private maybeQueueEchoSlash(echo: Omit<QueuedEchoSlash, 'delay'>): void {
+    const echoLvl = this.state.runeLevels?.echo_slash ?? 0;
+    const echoChance =
+      echoLvl > 0
+        ? BLADE_RUNES.find((r) => r.id === 'echo_slash')!.getEffectValue(echoLvl)
+        : 0;
+    if (this.activeBoons.shadow_clone > 0 || (echoChance > 0 && Math.random() < echoChance)) {
+      if (this.echoQueue.length < 8) {
+        this.echoQueue.push({ ...echo, delay: 0.08 });
+      }
+    }
+  }
+
+  private executeQueuedEchoSlash(q: QueuedEchoSlash): void {
+    const skin = this.getEquippedSwordSkin();
+    if (q.isGrandCurve && q.curvePoints && q.curvePoints.length >= 2) {
+      const shiftedPts = q.curvePoints.map((p) => ({ x: p.x + 12, y: p.y - 10 }));
+      this.slashArcs.push({
+        x: q.x + 12,
+        y: q.y - 10,
+        angle: q.angle,
+        length: Math.max(200, q.curveSpan ?? 220),
+        thickness: 18,
+        color: '#e9d5ff',
+        glow: skin.slashColor,
+        isCrit: true,
+        isWeakSpot: false,
+        isSpirit: false,
+        isHeavenly: false,
+        isGrandCurve: true,
+        curvePoints: shiftedPts,
+        life: 0,
+        maxLife: 0.26,
+      });
+      const snapshot = [...this.monsters];
+      for (const m of snapshot) {
+        if (m.hp <= 0) continue;
+        let minD = Infinity;
+        for (const p of shiftedPts) {
+          const d = Math.hypot(p.x - m.x, p.y - m.y);
+          if (d < minD) minD = d;
+        }
+        const bodyR = this.arena.monsterRadius * m.scale;
+        if (minD <= bodyR * 1.35 + 88) {
+          this.spawnHitParticles(m.x, m.y, '#c084fc', 8);
+          this.applyDamageToMonster(q.dmg, m.x, m.y, true, false, q.angle, true, false, m);
+        }
+      }
+    } else {
+      const echoAngle = q.angle + 0.34;
+      this.slashArcs.push({
+        x: q.x + 10,
+        y: q.y - 8,
+        angle: echoAngle,
+        length: 165,
+        thickness: 11,
+        color: '#e9d5ff',
+        glow: skin.slashColor,
+        isCrit: true,
+        isWeakSpot: false,
+        isSpirit: false,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.22,
+      });
+      const snapshot = [...this.monsters];
+      for (const m of snapshot) {
+        if (m.hp <= 0) continue;
+        const reach = this.arena.monsterRadius * m.scale * 1.32 + 52;
+        if (Math.hypot(q.x - m.x, q.y - m.y) <= reach) {
+          this.spawnHitParticles(m.x, m.y, '#c084fc', 6);
+          this.applyDamageToMonster(q.dmg, m.x, m.y, true, false, echoAngle, true, false, m);
+        }
+      }
+    }
+  }
+
   private findClosestMonsterInReach(
     x: number,
     y: number,
@@ -870,8 +1320,14 @@ export class GameEngine {
     this.curveChargeProgress = 0;
 
     this.state.stats.totalSlashes += 1;
-    this.comboCount += 3;
-    this.comboTimer = 2.8;
+    this.recordCombo(3, 2.8);
+    this.tryParryOrbsAndSliceMeteors(
+      [
+        { x: arenaX, y: arenaY },
+        { x: target.x, y: target.y },
+      ],
+      74
+    );
 
     const hitX = target.x;
     const hitY = target.y;
@@ -971,7 +1427,18 @@ export class GameEngine {
       }
 
       this.spawnHitParticles(m.x, m.y, skin.slashColor, 18);
-      this.applyDamageToMonster(dmg, m.x, m.y, true, hitWeakSpot, this.swordSpinAngle, true, true, m);
+      const finalSpinDmg = this.applyBladeRunesToHit(m, dmg, isCrit, m.x, m.y, m === target);
+      this.applyDamageToMonster(
+        finalSpinDmg,
+        m.x,
+        m.y,
+        true,
+        hitWeakSpot,
+        this.swordSpinAngle,
+        true,
+        true,
+        m
+      );
     }
 
     this.markUiDirty();
@@ -1121,17 +1588,35 @@ export class GameEngine {
       }
     }
 
+    const aerialHit = this.tryParryOrbsAndSliceMeteors(curvePts, 66);
+
     if (hitEntries.length === 0) {
+      if (aerialHit) {
+        this.state.stats.totalSlashes += 1;
+        this.checkMilestones(false);
+        this.markUiDirty();
+        return;
+      }
       sound.playWideCurveSlash(false);
       this.spawnHitParticles(last.x, last.y, skin.slashColor, 12);
       return;
     }
 
     this.state.stats.totalSlashes += 1;
-    this.comboCount += 2;
-    this.comboTimer = 2.6;
+    this.recordCombo(2, 2.6);
     sound.playWideCurveSlash(true);
 
+    this.maybeQueueEchoSlash({
+      x: cx,
+      y: cy,
+      angle: sweepAngle,
+      dmg: Math.max(2, Math.round(this.getSlashDamage() * 7.5 * 0.75)),
+      isGrandCurve: true,
+      curvePoints: curvePts,
+      curveSpan,
+    });
+
+    let runePrimaryTriggered = false;
     for (const { m, closestPt } of hitEntries) {
       let hitWeakSpot = false;
       const ws = m.weakSpot;
@@ -1183,7 +1668,26 @@ export class GameEngine {
       }
 
       this.spawnHitParticles(hitX, hitY, skin.slashColor, 16);
-      this.applyDamageToMonster(dmg, hitX, hitY, true, hitWeakSpot, sweepAngle, true, true, m);
+      const finalCurveDmg = this.applyBladeRunesToHit(
+        m,
+        dmg,
+        isCrit,
+        hitX,
+        hitY,
+        !runePrimaryTriggered
+      );
+      runePrimaryTriggered = true;
+      this.applyDamageToMonster(
+        finalCurveDmg,
+        hitX,
+        hitY,
+        true,
+        hitWeakSpot,
+        sweepAngle,
+        true,
+        true,
+        m
+      );
     }
 
     this.markUiDirty();
@@ -1214,9 +1718,34 @@ export class GameEngine {
           ? -Math.PI * 0.23 + (Math.random() - 0.5) * 0.2
           : -Math.PI * 0.77 + (Math.random() - 0.5) * 0.2;
 
+    // Deflect Boss Orbs or shatter Falling Star Caches in midair!
+    const aerialHit = this.tryParryOrbsAndSliceMeteors([{ x: arenaX, y: arenaY }], 56);
+
     // Check if your mouse sword swing connects with any live jumping monster!
     const primaryTarget = this.findClosestMonsterInReach(arenaX, arenaY, 46);
     if (!primaryTarget) {
+      if (aerialHit) {
+        this.state.stats.totalSlashes += 1;
+        this.triggerCursorSwing(true, false);
+        this.slashArcs.push({
+          x: arenaX,
+          y: arenaY,
+          angle: baseAngle,
+          length: 175,
+          thickness: 13,
+          color: skin.slashColor,
+          glow: skin.slashGlow,
+          isCrit: true,
+          isWeakSpot: false,
+          isSpirit: false,
+          isHeavenly: false,
+          life: 0,
+          maxLife: 0.23,
+        });
+        this.checkMilestones(false);
+        this.markUiDirty();
+        return;
+      }
       // Air Whiff! Swing your little sword and draw a quick fading air-slice crescent
       this.triggerCursorSwing(false, false);
       sound.playWhiff();
@@ -1249,8 +1778,7 @@ export class GameEngine {
     this.state.stats.totalSlashes += 1;
 
     // 1. Build Slash Combo!
-    this.comboCount += 1;
-    this.comboTimer = 2.4;
+    this.recordCombo(1, 2.4);
     const isFinisher = this.comboCount % 5 === 0;
 
     // 2. Check if the sword tip hit an active Weak Spot reticle on any struck monster!
@@ -1378,8 +1906,34 @@ export class GameEngine {
         }
       }
 
-      this.applyDamageToMonster(dmg, hitX, hitY, isCrit, anyWeakSpot, baseAngle, true, isFinisher, m);
+      const finalClickDmg = this.applyBladeRunesToHit(
+        m,
+        dmg,
+        isCrit,
+        hitX,
+        hitY,
+        m === primaryTarget
+      );
+      this.applyDamageToMonster(
+        finalClickDmg,
+        hitX,
+        hitY,
+        isCrit,
+        anyWeakSpot,
+        baseAngle,
+        true,
+        isFinisher,
+        m
+      );
     }
+
+    this.maybeQueueEchoSlash({
+      x: arenaX,
+      y: arenaY,
+      angle: baseAngle,
+      dmg: Math.max(1, Math.round(dmg * 0.75)),
+      isGrandCurve: false,
+    });
 
     this.markUiDirty();
   }
@@ -1471,6 +2025,36 @@ export class GameEngine {
     if (slain.isBoss) {
       this.state.stats.bossesSlain += 1;
     }
+    this.state.bestiaryKills[slain.archetype] =
+      (this.state.bestiaryKills[slain.archetype] ?? 0) + 1;
+
+    // Cinderbrand Rune death blast: scorching shockwave onto nearby monsters!
+    if ((slain.burnTimer ?? 0) > 0 && (this.state.runeLevels?.cinderburn ?? 0) > 0) {
+      const blastDmg = Math.max(1, Math.round((slain.burnDps ?? 1) * 1.8));
+      this.particles.push({
+        x: killX,
+        y: killY,
+        vx: 0,
+        vy: 0,
+        gravity: 0,
+        size: 28,
+        color: '#fb923c',
+        alpha: 0.85,
+        life: 0,
+        maxLife: 0.28,
+        shape: 'ring',
+        rotation: 0,
+        vRot: 0,
+      });
+      const nearby = [...this.monsters];
+      for (const other of nearby) {
+        if (other.hp > 0 && Math.hypot(other.x - killX, other.y - killY) <= 185) {
+          other.burnTimer = 2.5;
+          other.burnDps = slain.burnDps;
+          this.applyDamageToMonster(blastDmg, other.x, other.y, false, false, 0, false, false, other);
+        }
+      }
+    }
 
     sound.playMonsterKill(slain.isBoss);
     this.shakeIntensity = Math.max(this.shakeIntensity, slain.isBoss ? 18 : 6);
@@ -1512,6 +2096,7 @@ export class GameEngine {
 
     // Only advance to the next wave (or Stage Final Boss) once ALL monsters in this wave are slain!
     if (this.monsters.length > 0) {
+      this.checkMilestones(false);
       this.markUiDirty();
       return;
     }
@@ -1532,6 +2117,7 @@ export class GameEngine {
       this.state.waveInStage += 1;
     }
 
+    this.checkMilestones(false);
     this.spawnEncounter(true);
     this.markUiDirty();
   }
@@ -1763,6 +2349,28 @@ export class GameEngine {
     return true;
   }
 
+  public getRuneCost(def: BladeRuneDef): number {
+    const cur = this.state.runeLevels?.[def.id] ?? 0;
+    return getRuneUpgradeCost(def, cur);
+  }
+
+  public buyOrUpgradeRune(runeId: BladeRuneId): boolean {
+    const def = BLADE_RUNES.find((r) => r.id === runeId);
+    if (!def) return false;
+    if (this.state.swordLevel < def.unlockSwordLevel) return false;
+    const cur = this.state.runeLevels[runeId] ?? 0;
+    if (cur >= def.maxLevel) return false;
+
+    const cost = this.getRuneCost(def);
+    if (this.state.gold < cost) return false;
+
+    this.state.gold -= cost;
+    this.state.runeLevels[runeId] = cur + 1;
+    sound.playUpgrade();
+    this.markUiDirty();
+    return true;
+  }
+
   public getSkillUpgradeCost(def: ActiveSkillDef): number {
     const cur = this.state.skills[def.id]?.level ?? 0;
     return Math.floor(def.baseCost * Math.pow(def.costMult, cur));
@@ -1950,6 +2558,12 @@ export class GameEngine {
     this.state.swordLevel = 1;
     this.state.spiritLevels = {};
     this.state.unlockedPerks = {};
+    this.state.runeLevels = {
+      chain_lightning: 0,
+      cinderburn: 0,
+      frostshatter: 0,
+      echo_slash: 0,
+    };
     for (const sk of ACTIVE_SKILLS) {
       this.state.skills[sk.id] = {
         level: 0,
@@ -1961,6 +2575,11 @@ export class GameEngine {
     this.coins = [];
     this.slashArcs = [];
     this.dyingGhosts = [];
+    this.bossOrbs = [];
+    this.skyMeteors = [];
+    this.lightningBolts = [];
+    this.echoQueue = [];
+    this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     sound.playPrestige();
     this.spawnEncounter(false);
     this.showBanner(
@@ -2302,6 +2921,7 @@ export class GameEngine {
       this.swordSpinAngle += rawDt * 34 * this.swordSpinDir;
       this.spinArmDelay = Math.max(0, this.spinArmDelay - rawDt);
       if (this.spinArmDelay <= 0) {
+        this.tryParryOrbsAndSliceMeteors([{ x: this.cursorX, y: this.cursorY }], 54);
         const hitTarget = this.findClosestMonsterInReach(this.cursorX, this.cursorY, 44);
         if (hitTarget) {
           this.performSpinningSwordStrike(this.cursorX, this.cursorY, hitTarget);
@@ -2332,6 +2952,58 @@ export class GameEngine {
     }
 
     const clampedDt = rawDt;
+
+    // 1b. Active Starfall Boon timers & Queued Echo Slashes!
+    const boonIds: ArenaBoonId[] = ['gold_frenzy', 'shadow_clone', 'overcharge'];
+    for (const bid of boonIds) {
+      if (this.activeBoons[bid] > 0) {
+        const prevSec = Math.ceil(this.activeBoons[bid]);
+        this.activeBoons[bid] = Math.max(0, this.activeBoons[bid] - clampedDt);
+        if (Math.ceil(this.activeBoons[bid]) !== prevSec) {
+          this.markUiDirty();
+        }
+      }
+    }
+
+    for (let i = this.echoQueue.length - 1; i >= 0; i--) {
+      this.echoQueue[i].delay -= clampedDt;
+      if (this.echoQueue[i].delay <= 0) {
+        const ready = this.echoQueue.splice(i, 1)[0];
+        this.executeQueuedEchoSlash(ready);
+      }
+    }
+
+    // 1c. Cinderbrand Rune burn DoT ticks!
+    this.burnTickAccum += clampedDt;
+    if (this.burnTickAccum >= 0.3) {
+      const burnDt = this.burnTickAccum;
+      this.burnTickAccum = 0;
+      const snapshot = [...this.monsters];
+      for (const m of snapshot) {
+        if (m.hp > 0 && (m.burnTimer ?? 0) > 0) {
+          const tickDmg = Math.max(1, Math.round((m.burnDps ?? 1) * burnDt));
+          if (this.particles.length < 155) {
+            const r = this.arena.monsterRadius * m.scale * 0.55;
+            this.particles.push({
+              x: m.x + (Math.random() - 0.5) * r,
+              y: m.y + (Math.random() - 0.5) * r,
+              vx: (Math.random() - 0.5) * 28,
+              vy: -55 - Math.random() * 45,
+              gravity: -35,
+              size: 3.5,
+              color: Math.random() < 0.5 ? '#fb923c' : '#fde047',
+              alpha: 0.95,
+              life: 0,
+              maxLife: 0.34,
+              shape: 'ember',
+              rotation: 0,
+              vRot: 0,
+            });
+          }
+          this.applyDamageToMonster(tickDmg, m.x, m.y, false, false, 0, false, false, m);
+        }
+      }
+    }
 
     // 2. Auto-firing Blade Skills & cooldown timers!
     let skillChanged = false;
@@ -2449,11 +3121,19 @@ export class GameEngine {
       }
     }
 
-    // 6. Monster dynamic jumping physics, stun, recoil, hit flash, wounds & Weak Spot lifecycle!
+    // 6. Monster dynamic jumping physics, stun, statuses, recoil, hit flash, wounds & Weak Spot lifecycle!
     let anyWeakSpotAlive = false;
     for (const m of this.monsters) {
       m.stunTimer = Math.max(0, m.stunTimer - clampedDt);
-      this.updateMonsterJumpPhysics(m, clampedDt);
+      if ((m.burnTimer ?? 0) > 0) {
+        m.burnTimer = Math.max(0, (m.burnTimer ?? 0) - clampedDt);
+      }
+      if ((m.chillTimer ?? 0) > 0) {
+        m.chillTimer = Math.max(0, (m.chillTimer ?? 0) - clampedDt);
+      }
+      const moveDt =
+        m.stunTimer <= 0 && (m.chillTimer ?? 0) > 0 ? clampedDt * 0.65 : clampedDt;
+      this.updateMonsterJumpPhysics(m, moveDt);
       m.spawnAnim = Math.min(1, m.spawnAnim + clampedDt * 5.5);
       m.hitFlash = Math.max(0, m.hitFlash - clampedDt);
       m.hurtTimer = Math.max(0, m.hurtTimer - clampedDt);
@@ -2498,11 +3178,163 @@ export class GameEngine {
       }
     }
 
-    // 8. Slash arcs
+    // 8. Slash arcs & Chain Lightning bolts
     for (let i = this.slashArcs.length - 1; i >= 0; i--) {
       this.slashArcs[i].life += clampedDt;
       if (this.slashArcs[i].life >= this.slashArcs[i].maxLife) {
         this.slashArcs.splice(i, 1);
+      }
+    }
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      this.lightningBolts[i].life += clampedDt;
+      if (this.lightningBolts[i].life >= this.lightningBolts[i].maxLife) {
+        this.lightningBolts.splice(i, 1);
+      }
+    }
+
+    // 9. Deflectable Boss Orbs (Sword Parry) & Falling Star Caches!
+    if (this.monsters.length > 0 && this.monsters[0].isBoss && this.bossTimer > 1.5) {
+      this.bossOrbCooldown -= clampedDt;
+      if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 2) {
+        const boss = this.monsters[0];
+        this.bossOrbCooldown = 2.6 + Math.random() * 1.25;
+        const aimRight = boss.x < this.arena.width * 0.5;
+        const targetX = aimRight
+          ? this.arena.width * (0.68 + Math.random() * 0.2)
+          : this.arena.width * (0.12 + Math.random() * 0.2);
+        const targetY = 165 + Math.random() * Math.max(60, this.arena.groundY - 235);
+        const dx = targetX - boss.x;
+        const dy = targetY - boss.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const speed = 230 + Math.random() * 65;
+        this.bossOrbs.push({
+          x: boss.x,
+          y: boss.y,
+          vx: (dx / dist) * speed,
+          vy: (dy / dist) * speed,
+          radius: 17,
+          color: boss.eyeColor || '#f43f5e',
+          coreColor: '#ffffff',
+          parried: false,
+          age: 0,
+        });
+      }
+    }
+
+    for (let i = this.bossOrbs.length - 1; i >= 0; i--) {
+      const orb = this.bossOrbs[i];
+      orb.age += clampedDt;
+      if (orb.parried) {
+        const boss = this.monsters[0];
+        if (!boss || boss.hp <= 0) {
+          this.bossOrbs.splice(i, 1);
+          continue;
+        }
+        const dx = boss.x - orb.x;
+        const dy = boss.y - orb.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        orb.vx = (dx / dist) * 960;
+        orb.vy = (dy / dist) * 960;
+        orb.x += orb.vx * clampedDt;
+        orb.y += orb.vy * clampedDt;
+
+        const hitRadius = this.arena.monsterRadius * boss.scale * 0.72 + orb.radius;
+        if (Math.hypot(orb.x - boss.x, orb.y - boss.y) <= hitRadius) {
+          const parryDmg = Math.max(
+            10,
+            Math.round(this.getSlashDamage() * 15 * this.getCritMultiplier())
+          );
+          this.shakeIntensity = Math.max(this.shakeIntensity, 15);
+          this.spawnDeathExplosion(orb.x, orb.y, '#38bdf8', '#fde047', 22);
+          this.bossOrbs.splice(i, 1);
+          this.applyDamageToMonster(parryDmg, boss.x, boss.y, true, false, 0, true, true, boss);
+        }
+      } else {
+        orb.x += orb.vx * clampedDt;
+        orb.y += orb.vy * clampedDt;
+        if (
+          orb.x < -30 ||
+          orb.x > this.arena.width + 30 ||
+          orb.y < 36 ||
+          orb.y > this.arena.groundY + 12 ||
+          orb.age > 6.5
+        ) {
+          if (this.bossTimer > 1.4) {
+            this.bossTimer = Math.max(0.35, this.bossTimer - 1.2);
+          }
+          this.spawnHitParticles(
+            Math.max(16, Math.min(this.arena.width - 16, orb.x)),
+            Math.max(48, Math.min(this.arena.groundY, orb.y)),
+            orb.color,
+            6
+          );
+          this.bossOrbs.splice(i, 1);
+        }
+      }
+    }
+
+    this.skyMeteorCooldown -= clampedDt;
+    if (this.skyMeteorCooldown <= 0 && this.skyMeteors.length === 0) {
+      this.skyMeteorCooldown = 19 + Math.random() * 12;
+      const fromLeft = Math.random() < 0.5;
+      const roll = Math.random();
+      const boonType: SkyCacheMeteor['boonType'] =
+        roll < 0.32
+          ? 'gold_frenzy'
+          : roll < 0.6
+            ? 'shadow_clone'
+            : roll < 0.85
+              ? 'overcharge'
+              : 'relic_shard';
+      const color =
+        boonType === 'gold_frenzy'
+          ? '#facc15'
+          : boonType === 'shadow_clone'
+            ? '#c084fc'
+            : boonType === 'overcharge'
+              ? '#38bdf8'
+              : '#f472b6';
+      this.skyMeteors.push({
+        x: fromLeft ? -24 : this.arena.width + 24,
+        y: 138 + Math.random() * 112,
+        vx: (fromLeft ? 1 : -1) * (118 + Math.random() * 42),
+        vy: 6 + Math.random() * 14,
+        radius: 20,
+        boonType,
+        color,
+        age: 0,
+      });
+    }
+
+    for (let i = this.skyMeteors.length - 1; i >= 0; i--) {
+      const meteor = this.skyMeteors[i];
+      meteor.age += clampedDt;
+      meteor.x += meteor.vx * clampedDt;
+      meteor.y += meteor.vy * clampedDt;
+      if (this.particles.length < 155 && Math.random() < 0.55) {
+        this.particles.push({
+          x: meteor.x - Math.sign(meteor.vx) * 10 + (Math.random() - 0.5) * 8,
+          y: meteor.y + (Math.random() - 0.5) * 8,
+          vx: -meteor.vx * 0.22,
+          vy: (Math.random() - 0.5) * 18,
+          gravity: 0,
+          size: 3,
+          color: meteor.color,
+          alpha: 0.85,
+          life: 0,
+          maxLife: 0.26,
+          shape: 'spark',
+          rotation: 0,
+          vRot: 0,
+        });
+      }
+      if (
+        meteor.x < -60 ||
+        meteor.x > this.arena.width + 60 ||
+        meteor.y > this.arena.groundY - 20 ||
+        meteor.age > 16
+      ) {
+        this.skyMeteors.splice(i, 1);
       }
     }
 

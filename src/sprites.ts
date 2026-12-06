@@ -380,6 +380,32 @@ const SWORD_GRIDS: Record<SwordBladeShape, readonly string[]> = {
     '........................',
     '........................',
   ],
+  zenith: [
+    'OOOO....................',
+    'OHHHOO..................',
+    'OHTHHPOO................',
+    '.OHTAPSPOO..............',
+    '..OHAVPSPOO.............',
+    '...OHTAVPSPOO...........',
+    '....OHYTVPSPOO..........',
+    '.....OHTAVPSPOO.........',
+    '......OHYTVPSO..OOOOO...',
+    '.......OHTAVPSOGGGYGGGO.',
+    '........OHATPOGGTTCGGDO.',
+    '........OOGGGGTTCCGGDO..',
+    '.......OGGGYDOOKKKOO....',
+    '.......OGTTDO..OKKVOO...',
+    '.......OGDO.....OKKVOO..',
+    '........OO.......OKGGOO.',
+    '..................OGTYYO',
+    '...................OGYYO',
+    '....................OOO.',
+    '........................',
+    '........................',
+    '........................',
+    '........................',
+    '........................',
+  ],
 };
 
 const swordSpriteCache = new Map<string, HTMLCanvasElement>();
@@ -399,6 +425,10 @@ export function getSwordPixelSprite(skin: SwordSkinDef): HTMLCanvasElement {
     D: shadeHex(skin.guardColor, 0.65),
     K: skin.gripColor,
     C: skin.slashColor,
+    T: '#34d399',
+    A: '#38bdf8',
+    V: '#c084fc',
+    Y: '#fde047',
   };
   const sprite = compileGridSprite(SWORD_GRIDS[skin.shape], pal, 1);
   swordSpriteCache.set(key, sprite);

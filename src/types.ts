@@ -13,7 +13,8 @@ export type SwordBladeShape =
   | 'sunblade'
   | 'voidreaver'
   | 'dragonbone'
-  | 'excalibur';
+  | 'excalibur'
+  | 'zenith';
 
 export interface SwordSkinDef {
   id: string;
@@ -29,7 +30,7 @@ export interface SwordSkinDef {
   gripColor: string;
   slashColor: string;
   slashGlow: string;
-  bonusType: 'slashDmg' | 'critChance' | 'critMult' | 'goldMult' | 'allDmg';
+  bonusType: 'slashDmg' | 'critChance' | 'critMult' | 'goldMult' | 'allDmg' | 'allSwords';
   bonusValue: number; // e.g., 0.25 = +25%, 0.03 = +3% crit
   bonusLabel: string;
 }

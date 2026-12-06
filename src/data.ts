@@ -225,6 +225,24 @@ export const SWORD_SKINS: SwordSkinDef[] = [
     bonusValue: 2.5,
     bonusLabel: '+250% All Damage',
   },
+  {
+    id: 'zenith',
+    name: 'Zenith',
+    subtitle: 'Twelve blades converged into one ultimate weapon — grants the boosts of all swords',
+    shape: 'zenith',
+    unlockSwordLevel: 0, // Stage 500 milestone exclusive!
+    unlockStage: 500,
+    bladePrimary: '#99f6e4',
+    bladeSecondary: '#0d9488',
+    edgeHighlight: '#ffffff',
+    guardColor: '#facc15',
+    gripColor: '#312e81',
+    slashColor: '#5eead4',
+    slashGlow: '#a855f7',
+    bonusType: 'allSwords',
+    bonusValue: 1,
+    bonusLabel: 'All Sword Boosts',
+  },
 ];
 
 export const ACTIVE_SKILLS: ActiveSkillDef[] = [

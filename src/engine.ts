@@ -301,14 +301,29 @@ export class GameEngine {
     );
   }
 
-  private getSkinPassiveSum(type: SwordSkinDef['bonusType']): number {
-    let total = 0;
+  private getSkinPassiveSum(
+    type: Exclude<SwordSkinDef['bonusType'], 'allSwords'>
+  ): number {
+    let otherSwordsTotalForType = 0;
+    let unlockedSum = 0;
+    let hasZenith = false;
+
     for (const skin of SWORD_SKINS) {
-      if (this.state.unlockedSwordIds.includes(skin.id) && skin.bonusType === type) {
-        total += skin.bonusValue;
+      if (skin.bonusType === 'allSwords') {
+        if (this.state.unlockedSwordIds.includes(skin.id)) {
+          hasZenith = true;
+        }
+        continue;
+      }
+      if (skin.bonusType === type) {
+        otherSwordsTotalForType += skin.bonusValue;
+        if (this.state.unlockedSwordIds.includes(skin.id)) {
+          unlockedSum += skin.bonusValue;
+        }
       }
     }
-    return total;
+
+    return unlockedSum + (hasZenith ? otherSwordsTotalForType : 0);
   }
 
   private getPerkBonusSum(
@@ -1710,10 +1725,10 @@ export class GameEngine {
     let newlyUnlocked: SwordSkinDef | null = null;
     for (const skin of SWORD_SKINS) {
       if (this.state.unlockedSwordIds.includes(skin.id)) continue;
-      if (
-        this.state.highestSwordLevel >= skin.unlockSwordLevel ||
-        this.state.highestStage >= skin.unlockStage
-      ) {
+      const unlockedByLevel =
+        skin.unlockSwordLevel > 0 && this.state.highestSwordLevel >= skin.unlockSwordLevel;
+      const unlockedByStage = this.state.highestStage >= skin.unlockStage;
+      if (unlockedByLevel || unlockedByStage) {
         this.state.unlockedSwordIds.push(skin.id);
         this.state.equippedSwordId = skin.id; // Auto-equip freshly forged blade!
         newlyUnlocked = skin;

@@ -646,7 +646,7 @@ function buildSpiritsTab(): void {
 function buildArmoryTab(): void {
   const note = document.createElement('div');
   note.className = 'section-heading';
-  note.textContent = '12 PIXEL SWORD CURSORS (UNLOCKED BONUSES STACK)';
+  note.textContent = `${SWORD_SKINS.length} PIXEL SWORD CURSORS (UNLOCKED BONUSES STACK)`;
   upgradeListEl.appendChild(note);
 
   for (const skin of SWORD_SKINS) {
@@ -695,7 +695,9 @@ function buildArmoryTab(): void {
       preview.style.opacity = unlocked ? '1' : '0.32';
       subEl.textContent = unlocked
         ? skin.subtitle
-        : `Unlock at Sword Lv.${skin.unlockSwordLevel} or Stage ${skin.unlockStage}`;
+        : skin.unlockSwordLevel > 0
+          ? `Unlock at Sword Lv.${skin.unlockSwordLevel} or Stage ${skin.unlockStage}`
+          : `Unlock at Stage ${skin.unlockStage}`;
 
       if (!unlocked) {
         actionBtn.style.opacity = '';

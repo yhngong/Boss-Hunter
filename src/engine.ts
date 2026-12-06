@@ -587,9 +587,9 @@ export class GameEngine {
           x: spawnX,
           y: isDragon
             ? ceilingY + 18 + Math.random() * Math.max(24, skyFloorY - ceilingY - 18)
-            : restY - (30 + Math.random() * 45),
-          vx: (i % 2 === 0 ? 1 : -1) * (isDragon ? 150 + Math.random() * 115 : 120 + Math.random() * 110),
-          vy: isDragon ? (Math.random() - 0.5) * 130 : -(110 + Math.random() * 110),
+            : restY - (55 + Math.random() * 95),
+          vx: (i % 2 === 0 ? 1 : -1) * (isDragon ? 150 + Math.random() * 115 : 145 + Math.random() * 130),
+          vy: isDragon ? (Math.random() - 0.5) * 130 : -(260 + Math.random() * 250),
           inAir: true,
           jumpCooldown: isDragon
             ? 0.35 + i * 0.14 + Math.random() * 0.4
@@ -2032,7 +2032,9 @@ export class GameEngine {
     const restY = this.arena.groundY - r * 0.75;
     const minX = Math.max(54, r * 0.92);
     const maxX = Math.max(minX + 40, this.arena.width - Math.max(54, r * 0.92));
-    const ceilingY = Math.max(145, this.arena.height * 0.25 + r * 0.35);
+    const ceilingY = m.isBoss
+      ? Math.max(145, this.arena.height * 0.25 + r * 0.35)
+      : Math.max(118, this.arena.height * 0.17 + r * 0.35);
 
     // Stunned airborne enemies fall straight down, and stun ends the instant they touch the ground!
     if (m.stunTimer > 0) {
@@ -2172,7 +2174,7 @@ export class GameEngine {
         Math.random() < 0.45
       ) {
         m.usedMidAirHop = true;
-        m.vy = -310 - Math.random() * 90;
+        m.vy = (m.isBoss ? -310 : -410) - Math.random() * 100;
         m.vx = (Math.random() < 0.5 ? -1 : 1) * (200 + Math.random() * 140);
         m.squash = -0.14;
       }
@@ -2260,8 +2262,10 @@ export class GameEngine {
 
         const speedScale =
           m.archetype === 'arachne' || m.archetype === 'mimic' ? 1.22 : 1.0;
-        m.vx = dir * (165 + Math.random() * 210) * speedScale * lowHpEnrage;
-        m.vy = -(430 + Math.random() * 210) * (m.isBoss ? 1.06 : 1.0);
+        m.vx = dir * (175 + Math.random() * 225) * speedScale * lowHpEnrage;
+        m.vy = m.isBoss
+          ? -(455 + Math.random() * 220)
+          : -(660 + Math.random() * 290);
       }
       return;
     }

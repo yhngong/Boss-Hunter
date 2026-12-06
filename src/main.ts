@@ -177,8 +177,55 @@ arenaCanvas.addEventListener('pointerdown', (e) => {
   engine.performClickSlash(e.clientX, e.clientY);
 });
 
+const SECRET_DEV_SEQ = [
+  'ArrowUp',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowLeft',
+  'ArrowRight',
+  'Enter',
+] as const;
+let secretKeyBuffer: string[] = [];
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const isFormField =
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLTextAreaElement;
+    if (e.repeat || isFormField) return;
+
+    const normalizedKey = e.key === 'NumpadEnter' ? 'Enter' : e.key;
+    secretKeyBuffer.push(normalizedKey);
+    if (secretKeyBuffer.length > SECRET_DEV_SEQ.length) {
+      secretKeyBuffer.shift();
+    }
+    if (
+      secretKeyBuffer.length === SECRET_DEV_SEQ.length &&
+      SECRET_DEV_SEQ.every((k, idx) => secretKeyBuffer[idx] === k)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      secretKeyBuffer = [];
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      if (!homeScreenEl.classList.contains('hidden')) {
+        closeHomeScreen();
+      }
+      sound.startMusic();
+      sound.playPrestige();
+      openDevModal();
+    }
+  },
+  { capture: true }
+);
+
 window.addEventListener('keydown', (e) => {
   sound.startMusic();
+
   if (!modalBackdropEl.classList.contains('hidden')) {
     if (e.key === 'Escape') closeModal();
     return;
@@ -1131,6 +1178,218 @@ function openSettingsModal(): void {
     closeModal();
     rebuildUpgradeList();
     updateSkillDock();
+  });
+}
+
+function openDevModal(): void {
+  modalCardEl.classList.add('ledger-modal');
+  const swordOptions = SWORD_SKINS.map(
+    (sk) =>
+      `<option value="${sk.id}" ${sk.id === engine.state.equippedSwordId ? 'selected' : ''}>${sk.name} (${sk.bonusLabel})</option>`
+  ).join('');
+
+  modalCardEl.innerHTML = `
+    <div class="modal-head-row">
+      <div>
+        <span class="iron-tag dev-tag">SECRET DEV CONSOLE</span>
+        <h2 class="plate-heading">DEVELOPER FORGE</h2>
+      </div>
+      <button type="button" class="iron-btn iron-icon-btn" id="modal-close-x" aria-label="Close">
+        ${X_ICON_SVG}
+      </button>
+    </div>
+
+    <div class="settings-box">
+      <div class="section-heading" style="padding:0 0 6px;">STAGE TELEPORT &amp; ENCOUNTER</div>
+      <div class="dev-input-row">
+        <input
+          id="dev-stage-input"
+          class="dev-number-input"
+          type="number"
+          min="1"
+          max="99999"
+          value="${engine.state.stage}"
+        />
+        <button type="button" id="dev-warp-btn" class="iron-btn iron-btn-sm state-ready">
+          GO TO STAGE
+        </button>
+        <button type="button" id="dev-warp-boss-btn" class="iron-btn iron-btn-sm state-danger">
+          STAGE BOSS
+        </button>
+      </div>
+      <div class="dev-chip-row">
+        <button type="button" class="iron-btn iron-btn-xs state-muted dev-stage-preset" data-stg="1">STAGE 1</button>
+        <button type="button" class="iron-btn iron-btn-xs state-muted dev-stage-preset" data-stg="50">STAGE 50</button>
+        <button type="button" class="iron-btn iron-btn-xs state-muted dev-stage-preset" data-stg="115">STAGE 115</button>
+        <button type="button" class="iron-btn iron-btn-xs state-accent dev-stage-preset" data-stg="500">STAGE 500 (ZENITH)</button>
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="section-heading" style="padding:0 0 6px;">SWORDS, LEVEL &amp; ONE-SHOT MODE</div>
+      <div class="dev-btn-grid" style="margin-bottom:7px;">
+        <button type="button" id="dev-unlock-swords-btn" class="iron-btn iron-btn-sm state-ready">
+          UNLOCK ALL 13 SWORDS
+        </button>
+        <button type="button" id="dev-equip-zenith-btn" class="iron-btn iron-btn-sm state-accent">
+          UNLOCK &amp; EQUIP ZENITH
+        </button>
+      </div>
+      <div class="dev-input-row" style="margin-bottom:7px;">
+        <select id="dev-sword-select" class="dev-select-input">${swordOptions}</select>
+        <button type="button" id="dev-equip-select-btn" class="iron-btn iron-btn-sm state-ready">
+          EQUIP SWORD
+        </button>
+      </div>
+      <div class="dev-input-row">
+        <input
+          id="dev-sword-lvl-input"
+          class="dev-number-input"
+          type="number"
+          min="1"
+          max="999999"
+          value="${engine.state.swordLevel}"
+        />
+        <button type="button" id="dev-sword-lvl-btn" class="iron-btn iron-btn-sm state-ready">
+          SET SWORD LVL
+        </button>
+        <button type="button" id="dev-god-btn" class="iron-btn iron-btn-sm ${engine.devGodMode ? 'state-accent' : 'state-muted'}">
+          GOD DMG: ${engine.devGodMode ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    </div>
+
+    <div class="settings-box">
+      <div class="section-heading" style="padding:0 0 6px;">INSTANT UPGRADES, LOOT &amp; ARENA</div>
+      <div class="dev-btn-grid">
+        <button type="button" id="dev-max-runes-btn" class="iron-btn iron-btn-sm state-ready">
+          MAX RUNES &amp; SKILLS
+        </button>
+        <button type="button" id="dev-max-artifacts-btn" class="iron-btn iron-btn-sm state-ready">
+          UNLOCK ALL ARTIFACTS
+        </button>
+        <button type="button" id="dev-gold-btn" class="iron-btn iron-btn-sm state-ready">
+          +1.00QA GOLD
+        </button>
+        <button type="button" id="dev-relics-btn" class="iron-btn iron-btn-sm state-ready">
+          +1,000 RELICS
+        </button>
+        <button type="button" id="dev-boons-btn" class="iron-btn iron-btn-sm state-ready">
+          STARFALL + ALL BOONS
+        </button>
+        <button type="button" id="dev-slay-btn" class="iron-btn iron-btn-sm state-danger">
+          INSTA-SLAY WAVE
+        </button>
+      </div>
+    </div>
+
+    <div class="modal-footer-row" style="justify-content:space-between;">
+      <span class="card-sub">Status: Stage ${engine.state.stage} / ${engine.state.unlockedSwordIds.length} Swords Unlocked</span>
+      <button type="button" class="iron-btn iron-btn-sm state-ready" id="dev-done-btn">CLOSE</button>
+    </div>
+  `;
+
+  modalBackdropEl.classList.remove('hidden');
+
+  const syncAllUi = (reopenDev = true) => {
+    rebuildUpgradeList();
+    updateSkillDock();
+    updateFastHud();
+    if (reopenDev) {
+      openDevModal();
+    }
+  };
+
+  document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
+  document.getElementById('dev-done-btn')?.addEventListener('click', closeModal);
+
+  const stageInput = document.getElementById('dev-stage-input') as HTMLInputElement;
+  stageInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      engine.devSetStage(Number(stageInput.value), false);
+      syncAllUi(true);
+    }
+  });
+
+  document.getElementById('dev-warp-btn')?.addEventListener('click', () => {
+    engine.devSetStage(Number(stageInput.value), false);
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-warp-boss-btn')?.addEventListener('click', () => {
+    engine.devSetStage(Number(stageInput.value), true);
+    syncAllUi(true);
+  });
+
+  modalCardEl.querySelectorAll<HTMLButtonElement>('.dev-stage-preset').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const stg = Number(btn.dataset.stg || '1');
+      engine.devSetStage(stg, false);
+      syncAllUi(true);
+    });
+  });
+
+  document.getElementById('dev-unlock-swords-btn')?.addEventListener('click', () => {
+    engine.devUnlockAllSwords();
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-equip-zenith-btn')?.addEventListener('click', () => {
+    engine.devUnlockAllSwords('zenith');
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-equip-select-btn')?.addEventListener('click', () => {
+    const sel = (document.getElementById('dev-sword-select') as HTMLSelectElement).value;
+    if (!engine.state.unlockedSwordIds.includes(sel)) {
+      engine.state.unlockedSwordIds.push(sel);
+    }
+    engine.equipSwordSkin(sel);
+    engine.saveState();
+    syncAllUi(true);
+  });
+
+  const swordLvlInput = document.getElementById('dev-sword-lvl-input') as HTMLInputElement;
+  document.getElementById('dev-sword-lvl-btn')?.addEventListener('click', () => {
+    engine.devSetSwordLevel(Number(swordLvlInput.value));
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-god-btn')?.addEventListener('click', () => {
+    engine.devGodMode = !engine.devGodMode;
+    engine.markUiDirty();
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-max-runes-btn')?.addEventListener('click', () => {
+    engine.devMaxRunesAndSkills();
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-max-artifacts-btn')?.addEventListener('click', () => {
+    engine.devUnlockAllArtifacts();
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-gold-btn')?.addEventListener('click', () => {
+    engine.devGrantResources(1e15, 0);
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-relics-btn')?.addEventListener('click', () => {
+    engine.devGrantResources(0, 1000);
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-boons-btn')?.addEventListener('click', () => {
+    engine.devTriggerAllBoonsAndStarfall();
+    syncAllUi(true);
+  });
+
+  document.getElementById('dev-slay-btn')?.addEventListener('click', () => {
+    engine.devSlayCurrentEncounter();
+    syncAllUi(true);
   });
 }
 

@@ -142,6 +142,7 @@ export class GameEngine {
 
   // Offline earnings notification
   public offlineReport: { seconds: number; gold: number } | null = null;
+  public devGodMode = false;
 
   constructor() {
     this.state = this.loadState();
@@ -513,7 +514,8 @@ export class GameEngine {
     const dpsFeedRatio = this.getPerkBonusSum('dpsToSlash');
     const dpsAdded = this.getTotalSpiritDps() * dpsFeedRatio;
 
-    return Math.max(1, (coreSlash + dpsAdded) * activeBerserkMult * overchargeMult);
+    const godMult = this.devGodMode ? 1e25 : 1;
+    return Math.max(1, (coreSlash + dpsAdded) * activeBerserkMult * overchargeMult * godMult);
   }
 
   public getCritChance(): number {
@@ -2514,6 +2516,125 @@ export class GameEngine {
     sound.playUpgrade();
     this.markUiDirty();
     return true;
+  }
+
+  // =========================================================================
+  // SECRET DEVELOPER CONSOLE ACTIONS
+  // =========================================================================
+
+  public devSetStage(targetStage: number, spawnBossImmediately = false): void {
+    const cleanStage = Math.max(1, Math.min(99999, Math.floor(targetStage || 1)));
+    this.state.stage = cleanStage;
+    if (cleanStage > this.state.highestStage) {
+      this.state.highestStage = cleanStage;
+    }
+    this.state.farmingMode = false;
+    this.state.waveInStage = spawnBossImmediately ? this.getWavesPerStage() + 1 : 1;
+    this.checkSwordSkinUnlocks(true);
+    this.checkMilestones(true);
+    this.spawnEncounter(true);
+    this.showBanner(
+      `DEV WARP: STAGE ${cleanStage}`,
+      spawnBossImmediately ? 'Stage Final Boss Engaged' : getBiomeForStage(cleanStage).name,
+      '#38bdf8',
+      1.8
+    );
+    this.saveState();
+    this.markUiDirty();
+  }
+
+  public devUnlockAllSwords(equipId?: string): void {
+    for (const skin of SWORD_SKINS) {
+      if (!this.state.unlockedSwordIds.includes(skin.id)) {
+        this.state.unlockedSwordIds.push(skin.id);
+      }
+    }
+    if (equipId && SWORD_SKINS.some((s) => s.id === equipId)) {
+      this.state.equippedSwordId = equipId;
+    }
+    sound.playPrestige();
+    this.showBanner('DEV ARMORY UNLOCKED', 'All 13 Pixel Swords Ready', '#aef7cf', 2.0);
+    this.saveState();
+    this.markUiDirty();
+  }
+
+  public devSetSwordLevel(targetLevel: number): void {
+    const cleanLvl = Math.max(1, Math.min(999999, Math.floor(targetLevel || 1)));
+    this.state.swordLevel = cleanLvl;
+    if (cleanLvl > this.state.highestSwordLevel) {
+      this.state.highestSwordLevel = cleanLvl;
+    }
+    this.checkSwordSkinUnlocks(true);
+    sound.playUpgrade();
+    this.saveState();
+    this.markUiDirty();
+  }
+
+  public devGrantResources(goldAmount: number, relicAmount: number): void {
+    if (goldAmount > 0) {
+      this.addGold(goldAmount);
+    }
+    if (relicAmount > 0) {
+      this.state.relics += relicAmount;
+      this.state.totalRelicsEarned += relicAmount;
+    }
+    sound.playCoin();
+    this.saveState();
+    this.markUiDirty();
+  }
+
+  public devMaxRunesAndSkills(): void {
+    if (this.state.swordLevel < 200) {
+      this.state.swordLevel = 200;
+      this.state.highestSwordLevel = Math.max(this.state.highestSwordLevel, 200);
+    }
+    for (const rune of BLADE_RUNES) {
+      this.state.runeLevels[rune.id] = rune.maxLevel;
+    }
+    for (const sk of ACTIVE_SKILLS) {
+      const cur = this.state.skills[sk.id]?.level ?? 0;
+      this.state.skills[sk.id] = {
+        level: Math.max(10, cur + 5),
+        activeRemaining: 0,
+        cooldownRemaining: 0,
+      };
+    }
+    sound.playUpgrade();
+    this.showBanner('DEV BLADE MAXED', 'All Runes Maxed & Skills Upgraded', '#c084fc', 2.0);
+    this.saveState();
+    this.markUiDirty();
+  }
+
+  public devUnlockAllArtifacts(): void {
+    for (const art of ARTIFACTS) {
+      const cur = this.state.artifacts[art.id] ?? 0;
+      this.state.artifacts[art.id] =
+        art.maxLevel > 0 ? art.maxLevel : Math.max(10, cur + 10);
+    }
+    sound.playPrestige();
+    this.showBanner('DEV RELIC VAULT', 'All 12 Artifacts Unlocked & Upgraded', '#fbbf24', 2.0);
+    this.saveState();
+    this.markUiDirty();
+  }
+
+  public devTriggerAllBoonsAndStarfall(): void {
+    this.activeBoons.gold_frenzy = 30;
+    this.activeBoons.shadow_clone = 30;
+    this.activeBoons.overcharge = 30;
+    this.skyMeteorCooldown = 0.05;
+    sound.playMeteorShatter();
+    this.showBanner('DEV STARFALL OVERDRIVE', 'All Boons Active for 30s + Starfall Spawned', '#38bdf8', 2.0);
+    this.markUiDirty();
+  }
+
+  public devSlayCurrentEncounter(): void {
+    const targets = [...this.monsters];
+    for (const m of targets) {
+      if (m.hp > 0) {
+        this.applyDamageToMonster(m.maxHp * 10 + 999999, m.x, m.y, true, false, -Math.PI * 0.25, true, true, m);
+      }
+    }
+    this.markUiDirty();
   }
 
   // =========================================================================

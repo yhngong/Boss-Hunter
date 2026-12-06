@@ -220,8 +220,6 @@ export interface SlashArc {
   isWeakSpot: boolean;
   isSpirit: boolean;
   isHeavenly: boolean;
-  isGrandCurve?: boolean;
-  curvePoints?: Array<{ x: number; y: number }>;
   life: number;
   maxLife: number;
 }
@@ -304,6 +302,7 @@ export interface SaveData {
     bossesSlain: number;
   };
   muted: boolean;
+  bgmVolume: number;
   sfxVolume: number;
   themeMode: 'dark' | 'light';
   crtScanlines: boolean;

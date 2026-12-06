@@ -401,15 +401,6 @@ export class GameRenderer {
       }
     }
 
-    // 8b. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
-    if (
-      this.engine.isBladeHeld &&
-      this.engine.curveChargeProgress > 0.12 &&
-      this.engine.heldCurvePoints.length >= 2
-    ) {
-      this.drawHeldCurveChargeRibbon(ctx);
-    }
-
     // 9. Pixel-Snapped Crescent Slash Arcs!
     for (const arc of this.engine.slashArcs) {
       this.drawPixelSlashArc(ctx, arc);
@@ -650,42 +641,6 @@ export class GameRenderer {
     }
   }
 
-  private drawHeldCurveChargeRibbon(ctx: CanvasRenderingContext2D): void {
-    const pts = this.engine.heldCurvePoints;
-    const prog = this.engine.curveChargeProgress;
-    const skin = this.engine.getEquippedSwordSkin();
-    const ready = prog >= 1;
-
-    ctx.save();
-    ctx.globalAlpha = ready ? 0.92 : Math.min(0.8, 0.25 + prog * 0.55);
-    const maxThick = ready ? 3 : prog > 0.5 ? 2 : 1;
-
-    for (let i = 1; i < pts.length; i++) {
-      const u = i / (pts.length - 1);
-      const p0 = pts[i - 1];
-      const p1 = pts[i];
-      const x0 = p0.x / PIXEL_SCALE;
-      const y0 = p0.y / PIXEL_SCALE;
-      const x1 = p1.x / PIXEL_SCALE;
-      const y1 = p1.y / PIXEL_SCALE;
-      const segSteps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
-      const sz = Math.max(1, Math.round(maxThick * (0.4 + 0.6 * u)));
-
-      for (let s = 0; s <= segSteps; s++) {
-        const px = Math.round(x0 + ((x1 - x0) * s) / segSteps);
-        const py = Math.round(y0 + ((y1 - y0) * s) / segSteps);
-        ctx.fillStyle =
-          ready && u > 0.35
-            ? '#FFFFFF'
-            : u > 0.35
-              ? skin.slashColor
-              : skin.slashGlow;
-        ctx.fillRect(px - Math.floor(sz / 2), py - Math.floor(sz / 2), sz, sz);
-      }
-    }
-    ctx.restore();
-  }
-
   private drawPixelSlashArc(ctx: CanvasRenderingContext2D, arc: SlashArc): void {
     const t = arc.life / arc.maxLife;
     if (t >= 1) return;
@@ -699,135 +654,16 @@ export class GameRenderer {
     const bctx = this.slashBufCtx;
     bctx.clearRect(0, 0, bw, bh);
 
-    if (arc.isGrandCurve && arc.curvePoints && arc.curvePoints.length >= 4) {
-      this.drawCustomCurveSlash(bctx, arc, t);
-    } else {
-      const cx = Math.round(arc.x / PIXEL_SCALE);
-      const cy = Math.round(arc.y / PIXEL_SCALE);
-      const halfLen = Math.round((arc.length / PIXEL_SCALE) * 0.5);
-      const bow = Math.round(
-        (arc.isHeavenly ? 10 : arc.isGrandCurve ? arc.length * 0.34 : arc.length * 0.2) / PIXEL_SCALE
-      );
-      const maxThick = Math.max(1, Math.round((arc.thickness / PIXEL_SCALE) * (1 - t * 0.35)));
-      const forwardDrift = t * (arc.isGrandCurve ? 4.5 : 2.0);
+    const cx = Math.round(arc.x / PIXEL_SCALE);
+    const cy = Math.round(arc.y / PIXEL_SCALE);
+    const halfLen = Math.round((arc.length / PIXEL_SCALE) * 0.5);
+    const bow = Math.round((arc.isHeavenly ? 10 : arc.length * 0.2) / PIXEL_SCALE);
+    const maxThick = Math.max(1, Math.round((arc.thickness / PIXEL_SCALE) * (1 - t * 0.35)));
+    const forwardDrift = t * 2.0;
 
-      const cos = Math.cos(arc.angle);
-      const sin = Math.sin(arc.angle);
-      const steps = Math.max(16, halfLen * 2);
-
-      for (let pass = 0; pass < 4; pass++) {
-        bctx.fillStyle =
-          pass === 0
-            ? OUTLINE
-            : pass === 1
-              ? arc.glow
-              : pass === 2
-                ? arc.color
-                : '#FFFFFF';
-
-        for (let i = 0; i <= steps; i++) {
-          const u = (i / steps) * 2 - 1; // -1 .. +1
-          if (pass === 3 && Math.abs(u) > 0.75) continue;
-
-          const taper = Math.max(0, 1 - u * u);
-          if (taper <= 0.04) continue;
-
-          const lx = u * halfLen;
-          const ly = -taper * bow - forwardDrift;
-
-          const wx = Math.round(cx + lx * cos - ly * sin);
-          const wy = Math.round(cy + lx * sin + ly * cos);
-          const sz =
-            pass === 0
-              ? Math.max(1, Math.ceil(maxThick * taper) + 2)
-              : pass === 1
-                ? Math.max(1, Math.ceil(maxThick * taper) + 1)
-                : pass === 2
-                  ? Math.max(1, Math.ceil(maxThick * taper))
-                  : Math.max(1, Math.floor(maxThick * taper * 0.55));
-          const off = Math.floor(sz / 2);
-          bctx.fillRect(wx - off, wy - off, sz, sz);
-        }
-      }
-    }
-
-    // Composite the flat pixel slash layer ONCE with true smooth alpha fade!
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(this.slashBufCanvas, 0, 0);
-    ctx.restore();
-  }
-
-  private drawCustomCurveSlash(
-    bctx: CanvasRenderingContext2D,
-    arc: SlashArc,
-    t: number
-  ): void {
-    const pts = arc.curvePoints!;
-    const maxHalfW = Math.max(0.8, ((arc.thickness / PIXEL_SCALE) * 0.5) * (1 - t * 0.35));
-
-    // Convert to pixel-canvas coordinates & compute centroid for outward wave drift
-    const pxPts = pts.map((p) => ({ x: p.x / PIXEL_SCALE, y: p.y / PIXEL_SCALE }));
-    let cx = 0;
-    let cy = 0;
-    for (const p of pxPts) {
-      cx += p.x;
-      cy += p.y;
-    }
-    cx /= pxPts.length;
-    cy /= pxPts.length;
-
-    const samples: Array<{ x: number; y: number; nx: number; ny: number; u: number }> = [];
-    let totalLen = 0;
-    const segLens: number[] = [];
-    for (let i = 0; i < pxPts.length - 1; i++) {
-      const l = Math.hypot(pxPts[i + 1].x - pxPts[i].x, pxPts[i + 1].y - pxPts[i].y);
-      segLens.push(l);
-      totalLen += l;
-    }
-    if (totalLen < 2) return;
-
-    let outwardVote = 0;
-    for (let i = 0; i < pxPts.length - 1; i++) {
-      const p0 = pxPts[i];
-      const p1 = pxPts[i + 1];
-      const segLen = segLens[i];
-      if (segLen < 0.01) continue;
-      const tx = (p1.x - p0.x) / segLen;
-      const ty = (p1.y - p0.y) / segLen;
-      const midX = (p0.x + p1.x) * 0.5;
-      const midY = (p0.y + p1.y) * 0.5;
-      outwardVote += -ty * (midX - cx) + tx * (midY - cy);
-    }
-    const normalSign = outwardVote >= 0 ? 1 : -1;
-
-    let distSoFar = 0;
-    for (let i = 0; i < pxPts.length - 1; i++) {
-      const p0 = pxPts[i];
-      const p1 = pxPts[i + 1];
-      const segLen = segLens[i];
-      if (segLen < 0.01) continue;
-
-      const tx = (p1.x - p0.x) / segLen;
-      const ty = (p1.y - p0.y) / segLen;
-      const nx = -ty * normalSign;
-      const ny = tx * normalSign;
-
-      const subSteps = Math.max(1, Math.ceil(segLen / 0.6));
-      for (let s = 0; s < subSteps; s++) {
-        const frac = s / subSteps;
-        const u = (distSoFar + segLen * frac) / totalLen;
-        const drift = t * 2.0;
-        samples.push({
-          x: p0.x + (p1.x - p0.x) * frac + nx * drift,
-          y: p0.y + (p1.y - p0.y) * frac + ny * drift,
-          nx,
-          ny,
-          u,
-        });
-      }
-      distSoFar += segLen;
-    }
+    const cos = Math.cos(arc.angle);
+    const sin = Math.sin(arc.angle);
+    const steps = Math.max(16, halfLen * 2);
 
     for (let pass = 0; pass < 4; pass++) {
       bctx.fillStyle =
@@ -839,30 +675,36 @@ export class GameRenderer {
               ? arc.color
               : '#FFFFFF';
 
-      for (let i = 0; i < samples.length; i++) {
-        const smp = samples[i];
-        const taper = Math.pow(Math.sin(Math.min(1, Math.max(0, smp.u)) * Math.PI), 0.72);
+      for (let i = 0; i <= steps; i++) {
+        const u = (i / steps) * 2 - 1; // -1 .. +1
+        if (pass === 3 && Math.abs(u) > 0.75) continue;
+
+        const taper = Math.max(0, 1 - u * u);
         if (taper <= 0.04) continue;
-        if (pass === 3 && taper < 0.35) continue;
 
-        const hw =
+        const lx = u * halfLen;
+        const ly = -taper * bow - forwardDrift;
+
+        const wx = Math.round(cx + lx * cos - ly * sin);
+        const wy = Math.round(cy + lx * sin + ly * cos);
+        const sz =
           pass === 0
-            ? maxHalfW * taper + 1.2
+            ? Math.max(1, Math.ceil(maxThick * taper) + 2)
             : pass === 1
-              ? maxHalfW * taper + 0.55
+              ? Math.max(1, Math.ceil(maxThick * taper) + 1)
               : pass === 2
-                ? Math.max(0.35, maxHalfW * taper - 0.15)
-                : Math.max(0.2, maxHalfW * taper * 0.42);
-
-        const ribSteps = Math.max(1, Math.ceil(hw * 2.4));
-        for (let r = -ribSteps; r <= ribSteps; r++) {
-          const offset = (r / ribSteps) * hw;
-          const rx = Math.round(smp.x + smp.nx * offset);
-          const ry = Math.round(smp.y + smp.ny * offset);
-          bctx.fillRect(rx, ry, 1, 1);
-        }
+                ? Math.max(1, Math.ceil(maxThick * taper))
+                : Math.max(1, Math.floor(maxThick * taper * 0.55));
+        const off = Math.floor(sz / 2);
+        bctx.fillRect(wx - off, wy - off, sz, sz);
       }
     }
+
+    // Composite the flat pixel slash layer ONCE with true smooth alpha fade!
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(this.slashBufCanvas, 0, 0);
+    ctx.restore();
   }
 
   private drawPixelCoin(

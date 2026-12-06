@@ -93,6 +93,8 @@ applyThemeAndScanlines();
 
 if (engine.state.stats.totalSlashes === 0) {
   openHomeScreen();
+} else {
+  sound.startMusic();
 }
 
 function openHomeScreen(): void {
@@ -101,9 +103,11 @@ function openHomeScreen(): void {
 
 function closeHomeScreen(): void {
   homeScreenEl.classList.add('hidden');
+  sound.startMusic();
 }
 
 btnStartHunt.addEventListener('click', () => {
+  sound.startMusic();
   engine.triggerCursorSwing(true);
   closeHomeScreen();
 });
@@ -128,9 +132,9 @@ window.addEventListener(
   { passive: true }
 );
 
-window.addEventListener('pointerup', (e) => {
+window.addEventListener('pointerup', () => {
   isArenaBladeHeld = false;
-  engine.endBladeHold(e.clientX, e.clientY);
+  engine.endBladeHold();
 });
 
 window.addEventListener('pointercancel', () => {
@@ -144,6 +148,7 @@ window.addEventListener('blur', () => {
 });
 
 window.addEventListener('pointerdown', (e) => {
+  sound.startMusic();
   const target = e.target as HTMLElement | null;
   if (target === arenaCanvas) return;
   engine.updateCursor(e.clientX, e.clientY, false);
@@ -155,6 +160,7 @@ window.addEventListener('pointerdown', (e) => {
 arenaCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 arenaCanvas.addEventListener('pointerdown', (e) => {
+  sound.startMusic();
   if (e.button !== 0 && e.button !== 2) return;
   if (!homeScreenEl.classList.contains('hidden') || !modalBackdropEl.classList.contains('hidden')) {
     return;
@@ -167,6 +173,7 @@ arenaCanvas.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  sound.startMusic();
   if (!modalBackdropEl.classList.contains('hidden')) {
     if (e.key === 'Escape') closeModal();
     return;
@@ -903,6 +910,7 @@ const X_ICON_SVG = `
 `;
 
 function openSettingsModal(): void {
+  const bgmPct = Math.round((engine.state.bgmVolume ?? 0.5) * 100);
   const pct = Math.round((engine.state.sfxVolume ?? 0.8) * 100);
   const isDark = (engine.state.themeMode || 'dark') === 'dark';
 
@@ -951,6 +959,14 @@ function openSettingsModal(): void {
 
     <div class="settings-box">
       <div class="settings-row">
+        <span class="settings-label">Music Volume</span>
+        <span id="bgm-badge" class="iron-tag">${bgmPct}%</span>
+      </div>
+      <input id="bgm-slider" class="iron-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
+    </div>
+
+    <div class="settings-box">
+      <div class="settings-row">
         <span class="settings-label">SFX Volume</span>
         <span id="vol-badge" class="iron-tag">${pct}%</span>
       </div>
@@ -993,6 +1009,16 @@ function openSettingsModal(): void {
     engine.state.showSpiritSlashes = !engine.state.showSpiritSlashes;
     engine.saveState();
     openSettingsModal();
+  });
+
+  const bgmSlider = document.getElementById('bgm-slider') as HTMLInputElement;
+  const bgmBadge = document.getElementById('bgm-badge')!;
+  bgmSlider.addEventListener('input', () => {
+    const v = Number(bgmSlider.value) / 100;
+    engine.state.bgmVolume = v;
+    sound.setBgmVolume(v);
+    bgmBadge.textContent = `${bgmSlider.value}%`;
+    engine.saveState();
   });
 
   const volSlider = document.getElementById('vol-slider') as HTMLInputElement;

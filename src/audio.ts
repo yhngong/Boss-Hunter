@@ -1,15 +1,67 @@
 class SoundSynth {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private bgm: HTMLAudioElement | null = null;
   private muted = false;
+  private bgmVolume = 0.5;
   private volume = 0.8;
   private comboStep = 0;
   private lastSlashTime = 0;
   private coinStreak = 0;
   private lastCoinTime = 0;
 
+  private ensureBgm(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.bgm) {
+      const baseUrl =
+        (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+      const audio = new Audio(`${baseUrl}BittyBoss.mp3`);
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.muted = this.muted;
+      audio.volume = this.muted ? 0 : this.bgmVolume;
+      this.bgm = audio;
+    }
+    return this.bgm;
+  }
+
+  public startMusic(): void {
+    const bgm = this.ensureBgm();
+    if (!bgm) return;
+    bgm.muted = this.muted;
+    bgm.volume = this.muted ? 0 : this.bgmVolume;
+    if (!this.muted && this.bgmVolume > 0.001 && bgm.paused) {
+      void bgm.play().catch(() => {
+        // Browser autoplay blocked until first user gesture; subsequent click/key retries.
+      });
+    }
+  }
+
+  public setBgmVolume(vol: number): void {
+    this.bgmVolume = Math.max(0, Math.min(1, vol));
+    const bgm = this.ensureBgm();
+    if (!bgm) return;
+    bgm.volume = this.muted ? 0 : this.bgmVolume;
+    if (this.bgmVolume <= 0.001) {
+      if (!bgm.paused) bgm.pause();
+    } else if (!this.muted && bgm.paused) {
+      this.startMusic();
+    }
+  }
+
+  public getBgmElement(): HTMLAudioElement | null {
+    return this.ensureBgm();
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.bgm) {
+      this.bgm.muted = muted;
+      this.bgm.volume = muted ? 0 : this.bgmVolume;
+    }
+    if (!muted) {
+      this.startMusic();
+    }
   }
 
   public isMuted(): boolean {
@@ -165,71 +217,6 @@ class SoundSynth {
     filter.connect(gain);
     gain.connect(this.out()!);
     noise.start(now);
-  }
-
-  public playWideCurveSlash(hitMonster: boolean): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    this.lastSlashTime = now;
-
-    // 1. Deep sweeping wind-arc whoosh
-    const dur = 0.22;
-    const bufferSize = Math.floor(ctx.sampleRate * dur);
-    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      const u = i / bufferSize;
-      const env = Math.sin(u * Math.PI) * (1 - u * 0.45);
-      data[i] = (Math.random() * 2 - 1) * env;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(680, now);
-    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.08);
-    filter.frequency.exponentialRampToValueAtTime(420, now + dur);
-    filter.Q.value = 2.1;
-
-    const wGain = ctx.createGain();
-    wGain.gain.setValueAtTime(hitMonster ? 0.26 : 0.16, now);
-    wGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    noise.connect(filter);
-    filter.connect(wGain);
-    wGain.connect(this.out()!);
-    noise.start(now);
-
-    // 2. Heavy sub-bass cleave impact + steel resonance
-    if (hitMonster) {
-      const sub = ctx.createOscillator();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(185, now);
-      sub.frequency.exponentialRampToValueAtTime(34, now + 0.16);
-      const subGain = ctx.createGain();
-      subGain.gain.setValueAtTime(0.28, now);
-      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-      sub.connect(subGain);
-      subGain.connect(this.out()!);
-      sub.start(now);
-      sub.stop(now + 0.18);
-
-      [587.33, 880].forEach((freq, i) => {
-        const ring = ctx.createOscillator();
-        ring.type = 'sawtooth';
-        const t = now + i * 0.028;
-        ring.frequency.setValueAtTime(freq, t);
-        ring.frequency.exponentialRampToValueAtTime(freq * 0.48, t + 0.16);
-        const rGain = ctx.createGain();
-        rGain.gain.setValueAtTime(0.12, t);
-        rGain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
-        ring.connect(rGain);
-        rGain.connect(this.out()!);
-        ring.start(t);
-        ring.stop(t + 0.18);
-      });
-    }
   }
 
   public playSpinCharge(): void {

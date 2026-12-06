@@ -93,13 +93,10 @@ export class GameEngine {
   public swingIsCrit = false;
   public swingIsFinisher = false;
 
-  // Held gesture state: Wide-Curve Release Big Slash + Hold-Circle Spinning Sword!
+  // Held-circle spinning sword state
   public isBladeHeld = false;
   private holdSpecialConsumed = false;
-  public heldCurvePoints: Array<{ x: number; y: number; time: number }> = [];
   private spinTrackPoints: Array<{ x: number; y: number }> = [];
-  public curveChargeProgress = 0;
-  public wideCurveCooldown = 0;
   public swordSpinActive = false;
   public swordSpinAngle = 0;
   public swordSpinDir = 1;
@@ -118,6 +115,7 @@ export class GameEngine {
   constructor() {
     this.state = this.loadState();
     sound.setMuted(this.state.muted);
+    sound.setBgmVolume(this.state.bgmVolume ?? 0.5);
     sound.setVolume(this.state.sfxVolume ?? 0.8);
     this.checkSwordSkinUnlocks(true);
     this.spawnEncounter(false);
@@ -161,6 +159,7 @@ export class GameEngine {
         bossesSlain: 0,
       },
       muted: false,
+      bgmVolume: 0.5,
       sfxVolume: 0.8,
       themeMode: 'dark',
       crtScanlines: false,
@@ -219,6 +218,8 @@ export class GameEngine {
     localStorage.removeItem(SAVE_KEY);
     this.state = this.createDefaultState();
     sound.setMuted(false);
+    sound.setBgmVolume(this.state.bgmVolume);
+    sound.setVolume(this.state.sfxVolume);
     this.coins = [];
     this.slashArcs = [];
     this.particles = [];
@@ -578,37 +579,13 @@ export class GameEngine {
     this.isBladeHeld = true;
     this.holdSpecialConsumed = false;
     this.swordSpinActive = false;
-    const now = performance.now() / 1000;
-    this.heldCurvePoints = [{ x, y, time: now }];
     this.spinTrackPoints = [{ x, y }];
-    this.curveChargeProgress = 0;
   }
 
-  public endBladeHold(releaseX?: number, releaseY?: number): void {
-    if (this.isBladeHeld) {
-      if (this.swordSpinActive) {
-        this.swordSpinActive = false;
-        this.holdSpecialConsumed = true;
-      } else if (!this.holdSpecialConsumed && this.heldCurvePoints.length >= 1) {
-        if (releaseX !== undefined && releaseY !== undefined) {
-          const clampedX = Math.min(this.arena.width - 4, Math.max(4, releaseX));
-          const lastPt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
-          if (Math.hypot(clampedX - lastPt.x, releaseY - lastPt.y) >= 4) {
-            this.heldCurvePoints.push({
-              x: clampedX,
-              y: releaseY,
-              time: performance.now() / 1000,
-            });
-          }
-        }
-        this.evaluateHeldWideCurve(true);
-      }
-    }
+  public endBladeHold(): void {
     this.isBladeHeld = false;
     this.swordSpinActive = false;
-    this.heldCurvePoints = [];
     this.spinTrackPoints = [];
-    this.curveChargeProgress = 0;
   }
 
   public updateCursor(x: number, y: number, isBladeHeld = false): void {
@@ -633,7 +610,7 @@ export class GameEngine {
     this.collectCoinsNear(x, y, 64);
 
     if (!isBladeHeld) {
-      if (this.heldCurvePoints.length > 0 || this.swordSpinActive) {
+      if (this.spinTrackPoints.length > 0 || this.swordSpinActive) {
         this.endBladeHold();
       }
       return;
@@ -654,7 +631,7 @@ export class GameEngine {
       return;
     }
 
-    // 1. Track circular rotation while holding (without releasing) -> ignites Spinning Sword!
+    // Track circular rotation while holding (without releasing) -> ignites Spinning Sword!
     const clampedX = Math.min(this.arena.width - 4, Math.max(4, x));
     const lastSpinPt = this.spinTrackPoints[this.spinTrackPoints.length - 1];
     if (!lastSpinPt || Math.hypot(clampedX - lastSpinPt.x, y - lastSpinPt.y) >= 7) {
@@ -662,37 +639,15 @@ export class GameEngine {
       if (this.spinTrackPoints.length > 72) {
         this.spinTrackPoints.shift();
       }
-      if (this.checkCircleToStartSpin()) {
-        return;
-      }
+      this.checkCircleToStartSpin();
     }
-
-    // 2. Record ONE clean drag path (capped to single slash length); unleashes ONLY on release!
-    const now = performance.now() / 1000;
-    const lastCurvePt = this.heldCurvePoints[this.heldCurvePoints.length - 1];
-    if (!lastCurvePt || Math.hypot(clampedX - lastCurvePt.x, y - lastCurvePt.y) >= 6) {
-      this.heldCurvePoints.push({ x: clampedX, y, time: now });
-      while (this.heldCurvePoints.length > 4) {
-        let totalLen = 0;
-        for (let i = 1; i < this.heldCurvePoints.length; i++) {
-          totalLen += Math.hypot(
-            this.heldCurvePoints[i].x - this.heldCurvePoints[i - 1].x,
-            this.heldCurvePoints[i].y - this.heldCurvePoints[i - 1].y
-          );
-        }
-        if (totalLen <= 420) break;
-        this.heldCurvePoints.shift();
-      }
-    }
-
-    this.evaluateHeldWideCurve(false);
   }
 
   private checkCircleToStartSpin(): boolean {
     const pts = this.spinTrackPoints;
-    if (pts.length < 11) return false;
+    if (pts.length < 10) return false;
 
-    for (let s = 0; s <= pts.length - 10; s++) {
+    for (let s = 0; s <= pts.length - 9; s++) {
       let minX = pts[s].x;
       let maxX = pts[s].x;
       let minY = pts[s].y;
@@ -722,13 +677,11 @@ export class GameEngine {
       const h = maxY - minY;
       const coherence = absTurn > 0.01 ? Math.abs(netTurn) / absTurn : 0;
 
-      // Require a genuine ~325+ degree full circle so normal curved slashes never get hijacked into spin!
-      if (Math.abs(netTurn) >= 5.65 && coherence >= 0.72 && w >= 46 && h >= 46) {
+      // ~275+ degrees of continuous circular motion starts the sword spinning!
+      if (Math.abs(netTurn) >= 4.8 && coherence >= 0.66 && w >= 40 && h >= 40) {
         this.swordSpinActive = true;
         this.swordSpinDir = netTurn >= 0 ? 1 : -1;
         this.spinArmDelay = 0.09;
-        this.heldCurvePoints = [];
-        this.curveChargeProgress = 0;
         sound.playSpinCharge();
         return true;
       }
@@ -741,19 +694,28 @@ export class GameEngine {
     const skin = this.getEquippedSwordSkin();
     this.swordSpinActive = false;
     this.holdSpecialConsumed = true;
-    this.heldCurvePoints = [];
     this.spinTrackPoints = [];
-    this.curveChargeProgress = 0;
 
     this.state.stats.totalSlashes += 1;
     this.comboCount += 3;
     this.comboTimer = 2.8;
 
-    // Stun the enemy so they cannot move or jump!
-    this.monster.stunTimer = Math.max(this.monster.stunTimer, 2.6);
+    // Stun the enemy only until they touch the ground, making airborne enemies fall!
+    const r = this.arena.monsterRadius * this.monster.scale;
+    const restY = this.arena.groundY - r * 0.75;
     this.monster.vx = 0;
-    this.monster.vy = 0;
     this.monster.crouchTimer = 0;
+    if (this.monster.inAir || this.monster.y < restY - 0.5) {
+      this.monster.inAir = true;
+      this.monster.stunTimer = 10;
+      this.monster.vy = Math.max(200, this.monster.vy);
+    } else {
+      this.monster.y = restY;
+      this.monster.vy = 0;
+      this.monster.inAir = false;
+      this.monster.stunTimer = 0;
+      this.monster.squash = Math.max(this.monster.squash, 0.16);
+    }
 
     let hitWeakSpot = false;
     const ws = this.monster.weakSpot;
@@ -836,214 +798,6 @@ export class GameEngine {
 
     this.spawnHitParticles(hitX, hitY, skin.slashColor, 28);
     this.applyDamageToMonster(dmg, hitX, hitY, true, hitWeakSpot, this.swordSpinAngle, true, true);
-    this.markUiDirty();
-  }
-
-  private evaluateHeldWideCurve(isRelease: boolean): boolean {
-    const pts = this.heldCurvePoints;
-    if (pts.length < 2) {
-      this.curveChargeProgress = 0;
-      return false;
-    }
-
-    let pathLen = 0;
-    let minX = pts[0].x;
-    let maxX = pts[0].x;
-    let minY = pts[0].y;
-    let maxY = pts[0].y;
-
-    for (let i = 0; i < pts.length; i++) {
-      const cur = pts[i];
-      if (cur.x < minX) minX = cur.x;
-      if (cur.x > maxX) maxX = cur.x;
-      if (cur.y < minY) minY = cur.y;
-      if (cur.y > maxY) maxY = cur.y;
-      if (i > 0) {
-        pathLen += Math.hypot(cur.x - pts[i - 1].x, cur.y - pts[i - 1].y);
-      }
-    }
-
-    const bboxDiag = Math.hypot(maxX - minX, maxY - minY);
-    const progress = Math.min(1, Math.min(pathLen / 92, bboxDiag / 78));
-
-    this.curveChargeProgress = progress;
-
-    if (isRelease && !this.holdSpecialConsumed && progress >= 1) {
-      const arcSlice = pts.map((p) => ({ x: p.x, y: p.y }));
-      this.holdSpecialConsumed = true;
-      this.heldCurvePoints = [];
-      this.curveChargeProgress = 0;
-      this.performWideCurveAttack(arcSlice, bboxDiag);
-      return true;
-    }
-
-    return false;
-  }
-
-  private smoothCurvePoints(
-    pts: Array<{ x: number; y: number }>
-  ): Array<{ x: number; y: number }> {
-    if (pts.length < 2) return pts;
-    let cur = pts;
-    if (cur.length === 2) {
-      const a = cur[0];
-      const b = cur[1];
-      cur = [
-        a,
-        { x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 },
-        { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 },
-        { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 },
-        b,
-      ];
-      return cur;
-    }
-    for (let pass = 0; pass < 2; pass++) {
-      const next: Array<{ x: number; y: number }> = [cur[0]];
-      for (let i = 0; i < cur.length - 1; i++) {
-        const p0 = cur[i];
-        const p1 = cur[i + 1];
-        next.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
-        next.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
-      }
-      next.push(cur[cur.length - 1]);
-      cur = next;
-    }
-    return cur;
-  }
-
-  private performWideCurveAttack(
-    rawCurvePts: Array<{ x: number; y: number }>,
-    curveSpan: number
-  ): void {
-    const skin = this.getEquippedSwordSkin();
-    const curvePts = this.smoothCurvePoints(rawCurvePts);
-    const first = curvePts[0];
-    const last = curvePts[curvePts.length - 1];
-
-    let cx = 0;
-    let cy = 0;
-    for (const p of curvePts) {
-      cx += p.x;
-      cy += p.y;
-    }
-    cx /= curvePts.length;
-    cy /= curvePts.length;
-
-    const chordDx = last.x - first.x;
-    const chordDy = last.y - first.y;
-    const sweepAngle =
-      Math.hypot(chordDx, chordDy) > 24
-        ? Math.atan2(chordDy, chordDx)
-        : Math.atan2(last.y - cy, last.x - cx) + Math.PI * 0.5;
-
-    this.triggerCursorSwing(true, true);
-
-    // Clear any initial click/whiff crescent from starting the hold so only your custom-shaped Big Slash shines!
-    this.slashArcs = this.slashArcs.filter((a) => a.isGrandCurve || a.isHeavenly);
-
-    // Unleash the Big Slash in the EXACT curved shape of your mouse drag!
-    this.slashArcs.push({
-      x: cx,
-      y: cy,
-      angle: sweepAngle,
-      length: Math.max(220, curveSpan),
-      thickness: 26,
-      color: skin.slashColor,
-      glow: skin.slashGlow,
-      isCrit: true,
-      isWeakSpot: false,
-      isSpirit: false,
-      isHeavenly: false,
-      isGrandCurve: true,
-      curvePoints: curvePts,
-      life: 0,
-      maxLife: 0.32,
-    });
-
-    // Check if the dragged curve passed through or wrapped around the Boss!
-    let minPathDist = Infinity;
-    let closestPt = last;
-    for (const p of curvePts) {
-      const d = Math.hypot(p.x - this.monster.x, p.y - this.monster.y);
-      if (d < minPathDist) {
-        minPathDist = d;
-        closestPt = p;
-      }
-    }
-    const centerDist = Math.hypot(cx - this.monster.x, cy - this.monster.y);
-    const monsterBodyR = this.arena.monsterRadius * this.monster.scale;
-    const hitsMonster =
-      minPathDist <= monsterBodyR * 1.3 + 95 ||
-      centerDist <= curveSpan * 0.58 + monsterBodyR;
-
-    if (!hitsMonster) {
-      sound.playWideCurveSlash(false);
-      this.spawnHitParticles(last.x, last.y, skin.slashColor, 12);
-      return;
-    }
-
-    this.state.stats.totalSlashes += 1;
-    this.comboCount += 2;
-    this.comboTimer = 2.6;
-
-    // Check if the wide curve swept across an active Weak Spot!
-    let hitWeakSpot = false;
-    const ws = this.monster.weakSpot;
-    if (ws) {
-      const wsX = this.monster.x + ws.offsetX * this.arena.monsterRadius;
-      const wsY = this.monster.y + ws.offsetY * this.arena.monsterRadius;
-      for (const p of curvePts) {
-        if (Math.hypot(p.x - wsX, p.y - wsY) <= ws.radius + 68) {
-          hitWeakSpot = true;
-          break;
-        }
-      }
-      if (hitWeakSpot) {
-        this.monster.weakSpot = null;
-        this.state.stats.weakSpotsHit += 1;
-        const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
-        this.weakSpotCooldown = radarActive ? 0.5 : 2.6 + Math.random() * 1.4;
-      }
-    }
-
-    const isCrit = hitWeakSpot || Math.random() < Math.min(0.95, this.getCritChance() + 0.15);
-    if (isCrit) {
-      this.state.stats.totalCrits += 1;
-    }
-
-    let dmg = this.getSlashDamage() * 7.5 * this.getComboMultiplier();
-    if (isCrit) {
-      dmg *= this.getCritMultiplier();
-    }
-    if (hitWeakSpot) {
-      dmg *= this.getWeakSpotMultiplier();
-    }
-    dmg = Math.max(3, Math.round(dmg));
-
-    const hitX = closestPt.x * 0.4 + this.monster.x * 0.6;
-    const hitY = closestPt.y * 0.4 + this.monster.y * 0.6;
-
-    sound.playWideCurveSlash(true);
-
-    if (this.monster.inAir) {
-      this.monster.vy = Math.min(this.monster.vy, -210);
-    }
-
-    this.monster.wounds.push({
-      offsetX: 0,
-      offsetY: 0,
-      angle: sweepAngle,
-      length: 68,
-      color: skin.slashColor,
-      life: 0,
-      maxLife: 0.24,
-    });
-    if (this.monster.wounds.length > 8) {
-      this.monster.wounds.shift();
-    }
-
-    this.spawnHitParticles(hitX, hitY, skin.slashColor, 24);
-    this.applyDamageToMonster(dmg, hitX, hitY, true, hitWeakSpot, sweepAngle, true, true);
     this.markUiDirty();
   }
 
@@ -1859,19 +1613,60 @@ export class GameEngine {
     const m = this.monster;
     if (!m || m.hp <= 0) return;
 
-    // Stunned enemies are completely frozen in place and cannot jump or move!
-    if (m.stunTimer > 0) {
-      m.vx = 0;
-      m.vy = 0;
-      m.crouchTimer = 0;
-      return;
-    }
-
     const r = this.arena.monsterRadius * m.scale;
     const restY = this.arena.groundY - r * 0.75;
     const minX = Math.max(76, r * 0.92);
     const maxX = Math.max(minX + 40, this.arena.width - Math.max(76, r * 0.92));
     const ceilingY = Math.max(150, this.arena.height * 0.25 + r * 0.35);
+
+    // Stunned airborne enemies fall straight down, and stun ends the instant they touch the ground!
+    if (m.stunTimer > 0) {
+      m.vx = 0;
+      m.crouchTimer = 0;
+      m.x = Math.max(minX, Math.min(maxX, m.x));
+      if (m.inAir || m.y < restY) {
+        m.inAir = true;
+        m.vy = Math.max(0, m.vy) + 1550 * dt;
+        m.y += m.vy * dt;
+        if (m.y >= restY) {
+          const impactSpeed = m.vy;
+          m.y = restY;
+          m.vy = 0;
+          m.inAir = false;
+          m.usedMidAirHop = false;
+          m.stunTimer = 0;
+          m.squash = Math.min(0.24, Math.max(0.14, impactSpeed / 2200));
+          this.shakeIntensity = Math.max(this.shakeIntensity, m.isBoss ? 7 : 4);
+          const footY = this.arena.groundY + 2;
+          for (let i = 0; i < 6; i++) {
+            if (this.particles.length > 175) break;
+            const dir = i % 2 === 0 ? -1 : 1;
+            this.particles.push({
+              x: m.x + dir * (10 + Math.random() * r * 0.45),
+              y: footY,
+              vx: dir * (65 + Math.random() * 115),
+              vy: -35 - Math.random() * 65,
+              gravity: 260,
+              size: 4,
+              color: '#94a3b8',
+              alpha: 0.9,
+              life: 0,
+              maxLife: 0.28,
+              shape: 'spark',
+              rotation: 0,
+              vRot: 0,
+            });
+          }
+          m.jumpCooldown = 0.22 + Math.random() * 0.28;
+        }
+      } else {
+        m.y = restY;
+        m.vy = 0;
+        m.inAir = false;
+        m.stunTimer = 0;
+      }
+      return;
+    }
 
     const lowHpEnrage = m.isBoss && m.hp < m.maxHp * 0.5 ? 1.35 : 1.0;
 
@@ -2010,7 +1805,6 @@ export class GameEngine {
     const rawDt = Math.min(0.1, Math.max(0, dt));
 
     // Cursor swing, spinning sword cyclone & trail
-    this.wideCurveCooldown = Math.max(0, this.wideCurveCooldown - rawDt);
     if (this.swordSpinActive) {
       this.swordSpinAngle += rawDt * 34 * this.swordSpinDir;
       this.spinArmDelay = Math.max(0, this.spinArmDelay - rawDt);
@@ -2030,9 +1824,6 @@ export class GameEngine {
       if (this.cursorTrail[i].age > 0.1) {
         this.cursorTrail.splice(i, 1);
       }
-    }
-    if (!this.isBladeHeld && this.curveChargeProgress > 0) {
-      this.curveChargeProgress = 0;
     }
 
     // Slash Combo timer

@@ -2044,7 +2044,7 @@ export class GameEngine {
 
     m.jumpCooldown -= dt;
     if (m.jumpCooldown <= 0) {
-      m.crouchTimer = 0.11;
+      m.crouchTimer = 0.16;
     }
   }
 

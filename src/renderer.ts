@@ -1,6 +1,6 @@
 import { getBiomeForStage } from './data';
 import { GameEngine } from './engine';
-import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
+import { getMonsterPixelSprites, getSwordPixelSprite, renderLiveMonsterSprite } from './sprites';
 import { MonsterInstance, SlashArc } from './types';
 
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
@@ -282,15 +282,13 @@ export class GameRenderer {
       );
     }
 
-    // 5. Current Live Jumping 48x48 Pixel Monster / Boss!
+    // 5. Current Live Articulated 72x72 Pixel-Rig Monster / Boss!
     const m = this.engine.monster;
     if (m && m.hp > 0) {
-      const frame: 0 | 1 =
-        m.stunTimer > 0 ? 0 : Math.floor(this.clock * 3.2) % 2 === 0 ? 0 : 1;
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
-      const spriteSize = Math.round(mr * 2.22 * m.scale * pop);
+      const spriteSize = Math.round(mr * 2.34 * m.scale * pop);
 
       // Dynamic height-scaled ground shadow tracking the jumping monster!
       const restPy = Math.round(
@@ -306,23 +304,11 @@ export class GameRenderer {
         Math.max(2, Math.round(4 * shadowScale))
       );
 
-      const pack = getMonsterPixelSprites(m);
-      const sprite =
-        m.hitFlash > 0
-          ? pack.flash[frame]
-          : m.hurtTimer > 0
-            ? pack.hurt
-            : pack.frames[frame];
-
-      const w = Math.round(spriteSize * (1 + m.squash * 0.42));
-      const h = Math.round(spriteSize * (1 - m.squash * 0.48));
-      const airLean = m.inAir ? Math.max(-0.14, Math.min(0.14, m.vx * 0.00038)) : 0;
-
-      ctx.save();
-      ctx.translate(drawPx, drawPy);
-      if (airLean !== 0) ctx.rotate(airLean);
-      ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
-      ctx.restore();
+      const sprite = renderLiveMonsterSprite(m, this.clock);
+      // Limbs, knees, wings, and torso lean articulate natively on the pixel grid!
+      const w = spriteSize;
+      const h = spriteSize;
+      ctx.drawImage(sprite, Math.round(drawPx - w / 2), Math.round(drawPy - h / 2), w, h);
 
       // Sizzling glowing sword cut scars across the monster's hide (quick smooth fade!)
       for (const wd of m.wounds) {
@@ -566,7 +552,7 @@ export class GameRenderer {
     if (progress > 0.7 && Math.floor(progress * 24) % 2 === 0) return;
     const pack = getMonsterPixelSprites(monster);
     const sprite = monster.hitFlash > 0 && progress < 0.25 ? pack.flash[0] : pack.frames[0];
-    const size = Math.round(pr * 2.22 * monster.scale);
+    const size = Math.round(pr * 2.34 * monster.scale);
     const sep = Math.round(progress * 16);
     const nx = Math.round(-Math.sin(slashAngle) * sep);
     const ny = Math.round(Math.cos(slashAngle) * sep);

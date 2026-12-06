@@ -858,8 +858,8 @@ body {
   height: 42px;
   border-radius: 4px;
   background: #0d0f14;
-  border: 1.5px solid var(--card-border);
-  padding: 3px;
+  border: 1px solid var(--card-border);
+  padding: 2px;
   image-rendering: pixelated;
   flex-shrink: 0;
 }

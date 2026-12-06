@@ -1154,9 +1154,9 @@ export function getArtifactPixelIconUrl(artifactId: string): string {
 }
 
 // ============================================================================
-// 3. 9 ANIMATED 48x48 PIXEL-ART BOSS & MONSTER SPRITE GENERATOR
-//    Draws onto a 48x48 integer pixel buffer with 1px pixel-art outlines
-//    and ordered dithering, cached per monster identity & frame (0 / 1)!
+// 3. 9 ANIMATED 64x64 PIXEL-ART BOSS & MONSTER SPRITE GENERATOR
+//    Sculpts sharp V-tapered, armored 16-bit silhouettes via shaded polygons,
+//    tapered limbs, 1px pixel-art outlines, and ordered dithering!
 // ============================================================================
 
 class PixelGridBuffer {
@@ -1164,7 +1164,7 @@ class PixelGridBuffer {
   public readonly h: number;
   private cells: (string | null)[];
 
-  constructor(w = 48, h = 48) {
+  constructor(w = 64, h = 64) {
     this.w = w;
     this.h = h;
     this.cells = new Array(w * h).fill(null);
@@ -1196,6 +1196,94 @@ class PixelGridBuffer {
         this.set(x, y, useCol);
       }
     }
+  }
+
+  public fillPoly(
+    pts: ReadonlyArray<readonly [number, number]>,
+    primary: string,
+    secondary?: string,
+    highlight?: string,
+    dark?: string
+  ): void {
+    if (pts.length < 3) return;
+    let minY = this.h - 1;
+    let maxY = 0;
+    let minX = this.w - 1;
+    let maxX = 0;
+    for (const [px, py] of pts) {
+      if (py < minY) minY = Math.floor(py);
+      if (py > maxY) maxY = Math.ceil(py);
+      if (px < minX) minX = Math.floor(px);
+      if (px > maxX) maxX = Math.ceil(px);
+    }
+    minY = Math.max(0, minY);
+    maxY = Math.min(this.h - 1, maxY);
+    const spanY = Math.max(1, maxY - minY);
+    const spanX = Math.max(1, maxX - minX);
+
+    for (let y = minY; y <= maxY; y++) {
+      const nodes: number[] = [];
+      const sy = y + 0.5;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i];
+        const [xj, yj] = pts[j];
+        if ((yi < sy && yj >= sy) || (yj < sy && yi >= sy)) {
+          nodes.push(xi + ((sy - yi) / (yj - yi)) * (xj - xi));
+        }
+      }
+      nodes.sort((a, b) => a - b);
+      for (let k = 0; k < nodes.length - 1; k += 2) {
+        const xStart = Math.max(0, Math.ceil(nodes[k] - 0.5));
+        const xEnd = Math.min(this.w - 1, Math.floor(nodes[k + 1] - 0.5));
+        for (let x = xStart; x <= xEnd; x++) {
+          const u = (x - minX) / spanX;
+          const v = (y - minY) / spanY;
+          const lightMetric = u * 0.42 + v * 0.58;
+          let col = primary;
+          if (highlight && (y === minY || lightMetric < 0.24)) {
+            col = highlight;
+          } else if (dark && lightMetric > 0.82) {
+            col = dark;
+          } else if (secondary && (lightMetric > 0.58 || (lightMetric > 0.42 && (x + y) % 2 === 0))) {
+            col = secondary;
+          }
+          this.set(x, y, col);
+        }
+      }
+    }
+  }
+
+  public mirrorPoly(
+    cx: number,
+    offsets: ReadonlyArray<readonly [number, number]>,
+    primary: string,
+    secondary?: string,
+    highlight?: string,
+    dark?: string
+  ): void {
+    const leftPts = offsets.map(([dx, y]) => [cx - dx, y] as const);
+    const rightPts = offsets.map(([dx, y]) => [cx + dx, y] as const);
+    this.fillPoly(leftPts, primary, secondary, highlight, dark);
+    this.fillPoly(rightPts, primary, secondary, highlight, dark);
+  }
+
+  public fillSymProfile(
+    cx: number,
+    profile: ReadonlyArray<readonly [number, number]>,
+    primary: string,
+    secondary?: string,
+    highlight?: string,
+    dark?: string
+  ): void {
+    if (profile.length < 2) return;
+    const pts: Array<readonly [number, number]> = [];
+    for (let i = 0; i < profile.length; i++) {
+      pts.push([cx - profile[i][0], profile[i][1]]);
+    }
+    for (let i = profile.length - 1; i >= 0; i--) {
+      pts.push([cx + profile[i][0], profile[i][1]]);
+    }
+    this.fillPoly(pts, primary, secondary, highlight, dark);
   }
 
   public fillEllipse(
@@ -1240,9 +1328,10 @@ class PixelGridBuffer {
     const sy = iy0 < iy1 ? 1 : -1;
     let err = dx - dy;
 
+    const half = Math.floor((thickness - 1) / 2);
     while (true) {
-      for (let oy = 0; oy < thickness; oy++) {
-        for (let ox = 0; ox < thickness; ox++) {
+      for (let oy = -half; oy < thickness - half; oy++) {
+        for (let ox = -half; ox < thickness - half; ox++) {
           this.set(ix0 + ox, iy0 + oy, col);
         }
       }
@@ -1308,7 +1397,7 @@ class PixelGridBuffer {
   }
 }
 
-function drawPixelEyes(
+function drawFierceSlantEyes(
   buf: PixelGridBuffer,
   cx: number,
   y: number,
@@ -1319,18 +1408,18 @@ function drawPixelEyes(
   for (const side of [-1, 1]) {
     const ex = cx + side * span;
     if (hurt) {
-      // Wide wincing '> <' pixel pain eyes when slashed!
       buf.set(ex - side * 2, y - 1, '#FFFFFF');
       buf.set(ex - side, y, '#FFFFFF');
       buf.set(ex - side * 2, y + 1, '#FFFFFF');
       buf.set(ex, y, eyeCol);
     } else {
-      buf.set(ex - side * 2, y, eyeCol);
-      buf.set(ex - side, y, '#FFFFFF');
-      buf.set(ex, y, eyeCol);
-      buf.set(ex + side, y - 1, eyeCol);
-      buf.set(ex, y + 1, eyeCol);
-      buf.set(ex - side, y - 1, OUTLINE);
+      // Sharp angled raptor/knight glare!
+      buf.set(ex - side, y + 1, '#FFFFFF');
+      buf.set(ex, y, '#FFFFFF');
+      buf.set(ex + side, y, eyeCol);
+      buf.set(ex + side * 2, y - 1, eyeCol);
+      buf.set(ex, y - 1, OUTLINE);
+      buf.set(ex - side, y, eyeCol);
     }
   }
 }
@@ -1344,245 +1433,938 @@ function buildMonsterPixelGrid(
   isMajorBoss: boolean,
   frame: 0 | 1 | 'hurt'
 ): HTMLCanvasElement {
-  const hi = shadeHex(primary, 1.28);
-  const dark = shadeHex(secondary, 0.72);
-  const cx = 24;
-  const base = new PixelGridBuffer(48, 48);
-  const back = new PixelGridBuffer(48, 48);
-  const body = new PixelGridBuffer(48, 48);
-  const front = new PixelGridBuffer(48, 48);
+  const hi = shadeHex(primary, 1.32);
+  const dark = shadeHex(secondary, 0.62);
+  const abyss = shadeHex(secondary, 0.38);
+  const cx = 32;
+  const base = new PixelGridBuffer(64, 64);
+  const back = new PixelGridBuffer(64, 64);
+  const body = new PixelGridBuffer(64, 64);
+  const front = new PixelGridBuffer(64, 64);
 
   const isHurt = frame === 'hurt';
   const fNum = frame === 1 ? 1 : 0;
   const bob = frame === 1 ? -1 : isHurt ? 1 : 0;
 
   switch (archetype) {
-    case 'golem': {
-      const fistY = 23 + (frame === 1 ? -2 : 1);
-      // Floating pixel stone gauntlets
+    case 'wyvern': {
+      // 1. Huge sweeping razor-scalloped Hellkite Wings + Wing-Thumb Claws!
+      const up = frame === 1;
+      const elbowY = up ? 12 : 20;
+      const tipY = up ? 6 : 26;
+      const midFinY = up ? 24 : 35;
+      const innerFinY = up ? 31 : 38;
+
+      back.mirrorPoly(
+        cx,
+        [
+          [5, 24 + bob],
+          [17, elbowY],
+          [30, tipY],
+          [26, midFinY],
+          [18, midFinY - 3],
+          [15, innerFinY],
+          [6, 32 + bob],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
       for (const side of [-1, 1]) {
-        back.fillEllipse(cx + side * 17, fistY, 5, 7, secondary, dark, primary);
-        back.set(cx + side * 17, fistY, eyeColor);
-        back.set(cx + side * 17, fistY + 1, eyeColor);
+        // Armored leading wing-spar + ivory wing-claw + finger ribs
+        back.drawLine(cx + side * 5, 24 + bob, cx + side * 17, elbowY, primary, 2);
+        back.drawLine(cx + side * 17, elbowY, cx + side * 30, tipY, hi, 2);
+        back.drawLine(cx + side * 17, elbowY, cx + side * 19, elbowY - 5, '#FEF08A', 1);
+        back.drawLine(cx + side * 17, elbowY, cx + side * 26, midFinY, primary, 1);
+        back.drawLine(cx + side * 17, elbowY, cx + side * 15, innerFinY, primary, 1);
+      }
+      // S-curved whipping barbed dragon tail behind legs!
+      const tailSwing = frame === 1 ? 3 : -2;
+      back.fillPoly(
+        [
+          [cx - 3, 39 + bob],
+          [cx + 3, 39 + bob],
+          [cx + 11 + tailSwing, 47 + bob],
+          [cx + 19 + tailSwing, 54],
+          [cx + 14 + tailSwing, 56],
+          [cx + 6 + tailSwing, 49 + bob],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
+      // Spade blade at tail tip
+      back.fillPoly(
+        [
+          [cx + 16 + tailSwing, 52],
+          [cx + 23 + tailSwing, 53],
+          [cx + 19 + tailSwing, 59],
+          [cx + 14 + tailSwing, 56],
+        ],
+        eyeColor,
+        primary,
+        '#FFFFFF'
+      );
+      back.applyOutline();
+
+      // 2. Lean, V-tapered armored drake torso + clawed raptor legs (NO fat oval belly!)
+      body.fillSymProfile(
+        cx,
+        [
+          [4, 15 + bob],
+          [7, 19 + bob],
+          [5, 22 + bob],
+          [10, 25 + bob], // broad armored shoulders
+          [8, 31 + bob],
+          [5, 37 + bob], // narrow reptilian waist!
+          [3, 41 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      // Swept-back curved devil horns & cheek spikes
+      body.mirrorPoly(
+        cx,
+        [
+          [4, 15 + bob],
+          [7, 15 + bob],
+          [13, 6 + bob],
+          [10, 5 + bob],
+        ],
+        '#FDE68A',
+        '#D97706',
+        '#FFFFFF'
+      );
+      body.mirrorPoly(
+        cx,
+        [
+          [6, 19 + bob],
+          [11, 17 + bob],
+          [8, 22 + bob],
+        ],
+        hi,
+        primary
+      );
+      // Muscular hind-thighs & sharp 3-talon dragon claws
+      body.mirrorPoly(
+        cx,
+        [
+          [4, 36 + bob],
+          [10, 39 + bob],
+          [12, 47 + bob],
+          [8, 52 + bob],
+          [5, 46 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      for (const side of [-1, 1]) {
+        body.drawLine(cx + side * 8, 52 + bob, cx + side * 12, 55 + bob, '#FEF08A', 1);
+        body.drawLine(cx + side * 8, 52 + bob, cx + side * 8, 56 + bob, '#FEF08A', 1);
+      }
+      body.applyOutline();
+
+      // 3. Armored dark sternum, fierce dragon eyes & jagged fanged Hellkite jaws!
+      front.fillSymProfile(
+        cx,
+        [
+          [4, 25 + bob],
+          [3, 31 + bob],
+          [1, 36 + bob],
+        ],
+        dark,
+        abyss
+      );
+      for (let py = 26; py <= 34; py += 3) {
+        const hw = Math.max(1, Math.round(3 - (py - 26) * 0.22));
+        front.fillRect(cx - hw, py + bob, hw * 2 + 1, 1, eyeColor);
+      }
+      drawFierceSlantEyes(front, cx, 18 + bob, 3, eyeColor, isHurt);
+      // Dark open dragon maw with sharp white fangs & core ember!
+      front.fillRect(cx - 3, 21 + bob, 7, 2, OUTLINE);
+      front.mirrorSet(cx, 3, 21 + bob, '#FFFFFF');
+      front.mirrorSet(cx, 1, 21 + bob, '#FFFFFF');
+      front.set(cx, 22 + bob, eyeColor);
+      break;
+    }
+
+    case 'golem': {
+      // 1. Towering shoulder crystal spires + massive floating spiked rune-gauntlets!
+      const fistY = 30 + (frame === 1 ? -3 : 2);
+      back.mirrorPoly(
+        cx,
+        [
+          [9, 17 + bob],
+          [16, 7 + bob],
+          [19, 14 + bob],
+          [14, 21 + bob],
+        ],
+        eyeColor,
+        primary,
+        '#FFFFFF',
+        secondary
+      );
+      // Floating war-fists with jagged knuckles
+      back.mirrorPoly(
+        cx,
+        [
+          [19, fistY - 6],
+          [26, fistY - 4],
+          [28, fistY + 4],
+          [23, fistY + 10],
+          [18, fistY + 6],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
+      for (const side of [-1, 1]) {
+        back.fillRect(cx + side * 22 - 1, fistY - 1, 3, 3, eyeColor);
+        back.set(cx + side * 22, fistY, '#FFFFFF');
       }
       back.applyOutline();
 
-      // Craggy octagonal rock titan body
-      body.fillEllipse(cx, 25 + bob, 13, 15, primary, secondary, hi);
-      body.fillRect(cx - 9, 34 + bob, 6, 6, secondary, dark);
-      body.fillRect(cx + 4, 34 + bob, 6, 6, secondary, dark);
+      // 2. Heroic V-Tapered Obsidian War-Titan Torso + Narrow Waist + Heavy Greaves!
+      body.mirrorPoly(
+        cx,
+        [
+          [8, 15 + bob],
+          [20, 17 + bob],
+          [22, 24 + bob],
+          [13, 27 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      body.fillSymProfile(
+        cx,
+        [
+          [6, 12 + bob], // helmet crown
+          [8, 17 + bob],
+          [14, 21 + bob], // broad chest
+          [11, 29 + bob],
+          [6, 36 + bob], // narrow armored waist!
+          [8, 40 + bob], // waist tasset
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      // Planted angular stone greaves
+      body.mirrorPoly(
+        cx,
+        [
+          [4, 39 + bob],
+          [10, 39 + bob],
+          [13, 54],
+          [6, 55],
+          [4, 46 + bob],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
       body.applyOutline();
 
-      // Glowing diamond rune core + visor
-      for (let dy = -4; dy <= 4; dy++) {
-        const span = 4 - Math.abs(dy);
-        for (let dx = -span; dx <= span; dx++) {
-          front.set(cx + dx, 27 + bob + dy, Math.abs(dx) + Math.abs(dy) <= 1 ? '#FFFFFF' : eyeColor);
-        }
-      }
-      drawPixelEyes(front, cx, 18 + bob, 5, eyeColor, isHurt);
+      // 3. Blazing Diamond Rune Reactor & Recessed Knight-Titan Slit Eyes!
+      front.fillSymProfile(
+        cx,
+        [
+          [1, 23 + bob],
+          [4, 27 + bob],
+          [1, 32 + bob],
+        ],
+        eyeColor,
+        primary,
+        '#FFFFFF'
+      );
+      front.set(cx, 27 + bob, '#FFFFFF');
+      // Dark recessed helm visor slot + fierce twin angled eye slits!
+      front.fillRect(cx - 6, 16 + bob, 13, 3, OUTLINE);
+      drawFierceSlantEyes(front, cx, 17 + bob, 3, eyeColor, isHurt);
       break;
     }
 
     case 'arachne': {
-      // 8 jointed pixel spider legs
+      // 1. 6 Long Razor-Sharp Arching Spider Legs + Faceted Diamond Stinger Abdomen!
       for (const side of [-1, 1]) {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 3; i++) {
           const step = (i + fNum) % 2 === 0 ? -2 : 2;
-          const sy = 20 + i * 4;
-          const kx = cx + side * (16 + (i % 2) * 3);
-          const ky = sy - 5 + step;
-          const fx = cx + side * (21 - i);
-          const fy = sy + 6 + step;
-          back.drawLine(cx + side * 7, sy, kx, ky, primary, 2);
-          back.drawLine(kx, ky, fx, fy, secondary, 2);
+          const rootY = 25 + i * 4 + bob;
+          const kneeX = cx + side * (17 + i * 3);
+          const kneeY = 12 + i * 6 + step;
+          const tipX = cx + side * (29 - i * 2);
+          const tipY = 38 + i * 8 - step;
+          back.drawLine(cx + side * 6, rootY, kneeX, kneeY, primary, 2);
+          back.drawLine(kneeX, kneeY, tipX, tipY, secondary, 2);
+          back.set(tipX, tipY + 1, hi);
         }
       }
+      // Sharp diamond-faceted spiked abdomen behind thorax (NOT a fat round ball!)
+      back.fillSymProfile(
+        cx,
+        [
+          [1, 6 + bob],
+          [7, 12 + bob],
+          [10, 19 + bob],
+          [5, 25 + bob],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
+      // Lateral abdomen spikes + glowing crimson/eye hourglass sigil
+      back.mirrorPoly(
+        cx,
+        [
+          [9, 16 + bob],
+          [14, 13 + bob],
+          [10, 20 + bob],
+        ],
+        primary,
+        secondary,
+        hi
+      );
       back.applyOutline();
 
-      // Abdomen + hourglass
-      body.fillEllipse(cx, 18 + bob, 12, 10, secondary, dark, primary);
-      body.mirrorSet(cx, 1, 15 + bob, eyeColor);
-      body.set(cx, 16 + bob, eyeColor);
-      body.mirrorSet(cx, 1, 17 + bob, eyeColor);
-      // Carapace head
-      body.fillEllipse(cx, 28 + bob, 10, 8, primary, secondary, hi);
+      // 2. Sleek Armored Cephalothorax + 2 Scythe-Like Raptorial Mantis Foreblades!
+      body.fillSymProfile(
+        cx,
+        [
+          [5, 21 + bob],
+          [8, 26 + bob],
+          [6, 33 + bob],
+          [3, 37 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      const slashShift = frame === 1 ? -4 : 1;
+      for (const side of [-1, 1]) {
+        // Forearm + curved gleaming scythe blade!
+        body.drawLine(cx + side * 6, 29 + bob, cx + side * 16, 26 + slashShift, secondary, 2);
+        body.fillPoly(
+          [
+            [cx + side * 16, 25 + slashShift],
+            [cx + side * 22, 34 + slashShift],
+            [cx + side * 14, 44 + slashShift],
+            [cx + side * 15, 33 + slashShift],
+          ],
+          '#F8FAFC',
+          eyeColor,
+          '#FFFFFF',
+          primary
+        );
+      }
       body.applyOutline();
 
-      // White pixel fangs + 6 spider eyes
-      for (const side of [-1, 1]) {
-        front.fillRect(cx + side * 4 - (side > 0 ? 1 : 0), 35 + bob, 2, 5, '#FFFFFF');
-        front.set(cx + side * 4, 40 + bob, eyeColor);
-      }
-      for (const [dx, dy] of [
-        [-4, 27],
-        [4, 27],
-        [-7, 25],
-        [7, 25],
-        [-2, 24],
-        [2, 24],
-      ]) {
-        front.set(cx + dx, dy + bob, eyeColor);
-        front.set(cx + dx, dy + 1 + bob, '#FFFFFF');
-      }
-      break;
-    }
+      // 3. Hourglass rune, curved venom mandibles & 6 predator eyes!
+      front.mirrorSet(cx, 2, 13 + bob, eyeColor);
+      front.mirrorSet(cx, 1, 14 + bob, eyeColor);
+      front.set(cx, 15 + bob, '#FFFFFF');
+      front.mirrorSet(cx, 1, 16 + bob, eyeColor);
+      front.mirrorSet(cx, 2, 17 + bob, eyeColor);
 
-    case 'wyvern': {
-      const wingTipY = frame === 1 ? 9 : 17;
       for (const side of [-1, 1]) {
-        back.drawLine(cx + side * 6, 22, cx + side * 21, wingTipY, primary, 2);
-        back.drawLine(cx + side * 21, wingTipY, cx + side * 19, wingTipY + 13, secondary, 2);
-        back.drawLine(cx + side * 13, wingTipY + 4, cx + side * 12, 28, secondary, 3);
-        back.fillEllipse(cx + side * 14, wingTipY + 8, 5, 5, secondary, dark);
+        front.drawLine(cx + side * 3, 35 + bob, cx + side * 5, 41 + bob, '#FFFFFF', 2);
+        front.set(cx + side * 4, 42 + bob, eyeColor);
       }
-      back.applyOutline();
-
-      // Dragon body + horns
-      body.fillEllipse(cx, 28 + bob, 10, 11, primary, secondary, hi);
-      for (const side of [-1, 1]) {
-        body.drawLine(cx + side * 4, 15 + bob, cx + side * 10, 7 + bob, '#FDE68A', 2);
-      }
-      body.fillEllipse(cx, 18 + bob, 8, 7, primary, secondary, hi);
-      body.applyOutline();
-
-      // Belly scales & blazing maw
-      for (let sy = 27; sy <= 34; sy += 3) {
-        front.fillRect(cx - 4, sy + bob, 9, 1, eyeColor);
-      }
-      drawPixelEyes(front, cx, 17 + bob, 4, eyeColor, isHurt);
-      front.fillRect(cx - 3, 21 + bob, 7, 2, eyeColor);
+      drawFierceSlantEyes(front, cx, 28 + bob, 3, eyeColor, isHurt);
+      front.mirrorSet(cx, 5, 26 + bob, eyeColor);
+      front.mirrorSet(cx, 2, 25 + bob, '#FFFFFF');
       break;
     }
 
     case 'lich': {
-      // Tattered cloak & soul orbs
-      back.fillEllipse(cx, 29 + bob, 13, 12, secondary, dark);
-      for (const dx of [-11, -4, 4, 11]) {
-        back.fillRect(cx + dx, 37 + bob, 3, 4, dark);
-      }
+      // 1. Sweeping Gothic High-Collared Mantle + Tattered Wisp-Tails (Gaunt & Regal!)
+      const sway = frame === 1 ? 2 : -2;
+      back.mirrorPoly(
+        cx,
+        [
+          [5, 16 + bob],
+          [18, 11 + bob], // sharp vampire/necromancer high shoulder spikes
+          [15, 24 + bob],
+          [6, 26 + bob],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
+      // Narrow waist flaring into razor-shredded spectral robe tails!
+      back.fillPoly(
+        [
+          [cx - 5, 31 + bob],
+          [cx + 5, 31 + bob],
+          [cx + 15 + sway, 52],
+          [cx + 9 + sway, 46],
+          [cx + 4 + sway, 57],
+          [cx + sway, 48],
+          [cx - 5 + sway, 57],
+          [cx - 10 + sway, 46],
+          [cx - 16 + sway, 53],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
       back.applyOutline();
 
-      // Collar + skull
-      body.fillEllipse(cx, 22 + bob, 12, 6, primary, secondary, hi);
-      body.fillEllipse(cx, 19 + bob, 7, 7, '#E2E8F0', '#94A3B8', '#FFFFFF');
-      body.fillRect(cx - 4, 24 + bob, 9, 4, '#CBD5E1');
+      // 2. Horned Arch-Lich Skull + Exposed Bone Ribcage & Narrow Spine Waist!
+      body.fillSymProfile(
+        cx,
+        [
+          [5, 13 + bob],
+          [7, 17 + bob],
+          [5, 22 + bob],
+          [3, 25 + bob],
+        ],
+        '#F1F5F9',
+        '#94A3B8',
+        '#FFFFFF',
+        '#475569'
+      );
+      // Iron lich horns on skull
+      body.mirrorPoly(
+        cx,
+        [
+          [4, 14 + bob],
+          [10, 6 + bob],
+          [7, 15 + bob],
+        ],
+        primary,
+        secondary,
+        hi
+      );
+      // Gaunt armored ribcage tapering to a 4px spine waist!
+      body.fillSymProfile(
+        cx,
+        [
+          [9, 24 + bob],
+          [7, 28 + bob],
+          [4, 33 + bob],
+          [6, 36 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      // Floating skeletal clawed hands at sides
+      const handY = 27 + (frame === 1 ? -2 : 1);
+      for (const side of [-1, 1]) {
+        body.fillRect(cx + side * 19 - 2, handY, 4, 3, '#E2E8F0');
+        body.drawLine(cx + side * 19 - 2, handY + 3, cx + side * 19 - 2, handY + 6, '#CBD5E1', 1);
+        body.drawLine(cx + side * 19, handY + 3, cx + side * 19, handY + 7, '#CBD5E1', 1);
+        body.drawLine(cx + side * 19 + 2, handY + 3, cx + side * 19 + 2, handY + 6, '#CBD5E1', 1);
+      }
       body.applyOutline();
 
-      // Skull teeth & blazing sockets + floating soul orbs
-      for (let tx = -3; tx <= 3; tx += 2) {
-        front.set(cx + tx, 27 + bob, OUTLINE);
+      // 3. Exposed bone ribs, blazing eye sockets & twin swirling soulfire flames!
+      for (const ry of [26, 29, 32]) {
+        front.mirrorSet(cx, 3, ry + bob, '#E2E8F0');
+        front.mirrorSet(cx, 2, ry + bob, '#FFFFFF');
       }
-      drawPixelEyes(front, cx, 19 + bob, 3, eyeColor, isHurt);
-      const orbY = frame === 1 ? 14 : 16;
+      for (let tx = -2; tx <= 2; tx += 2) {
+        front.set(cx + tx, 24 + bob, OUTLINE);
+      }
+      drawFierceSlantEyes(front, cx, 18 + bob, 3, eyeColor, isHurt);
+
+      // Twin soulfire wisps above skeletal hands
+      const flameY = handY - 6;
       for (const side of [-1, 1]) {
-        front.fillEllipse(cx + side * 17, orbY, 2.5, 2.5, eyeColor, primary, '#FFFFFF');
+        const fx = cx + side * 19;
+        front.fillSymProfile(
+          fx,
+          [
+            [0, flameY - 5],
+            [3, flameY - 1],
+            [2, flameY + 2],
+          ],
+          eyeColor,
+          primary,
+          '#FFFFFF'
+        );
       }
       front.applyOutline();
       break;
     }
 
     case 'kraken': {
-      // Writhing pixel tentacles
-      for (let i = -3; i <= 3; i++) {
-        if (i === 0) continue;
-        const sway = (i + fNum) % 2 === 0 ? 3 : -3;
-        back.drawLine(cx + i * 3, 28, cx + i * 5 + sway, 36, primary, 2);
-        back.drawLine(cx + i * 5 + sway, 36, cx + i * 4 - sway, 42, secondary, 2);
+      // 1. 6 Coiling S-Curved Barbed Abyssal Whip-Tentacles!
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          const wave = (i + fNum) % 2 === 0 ? 4 : -3;
+          const x0 = cx + side * (3 + i * 3);
+          const x1 = cx + side * (9 + i * 6) + wave * side;
+          const x2 = cx + side * (6 + i * 8) - wave * side;
+          const y2 = 54 - i * 3;
+          back.drawLine(x0, 31 + bob, x1, 42 + bob, primary, 3 - (i > 1 ? 1 : 0));
+          back.drawLine(x1, 42 + bob, x2, y2, secondary, 2);
+          back.drawLine(x2, y2, x2 + side * 3, y2 + 3, eyeColor, 1);
+        }
       }
       back.applyOutline();
 
-      // Bulbous mantle dome
-      body.fillEllipse(cx, 21 + bob, 13, 12, primary, secondary, hi);
+      // 2. Aggressive Spearhead Cephalopod Mantle + Lateral Scythe-Fins (Zero round blob!)
+      body.mirrorPoly(
+        cx,
+        [
+          [8, 15 + bob],
+          [21, 19 + bob],
+          [12, 24 + bob],
+        ],
+        secondary,
+        dark,
+        hi
+      );
+      body.fillSymProfile(
+        cx,
+        [
+          [1, 6 + bob], // razor spearhead apex!
+          [6, 12 + bob],
+          [12, 19 + bob],
+          [9, 26 + bob],
+          [6, 31 + bob], // narrow armored collar!
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      // Jagged obsidian Leviathan beak at collar
+      body.mirrorPoly(
+        cx,
+        [
+          [2, 31 + bob],
+          [6, 35 + bob],
+          [1, 37 + bob],
+        ],
+        '#F8FAFC',
+        '#94A3B8'
+      );
       body.applyOutline();
 
-      // Giant Cyclops Abyssal Eye
-      front.fillEllipse(cx, 22 + bob, 6, 4.5, eyeColor, eyeColor, '#FFFFFF');
-      front.fillRect(cx - 1, 19 + bob, 2, 7, OUTLINE);
+      // 3. Bioluminescent dorsal runes & Giant Slit Eldritch Eye!
+      front.drawLine(cx, 10 + bob, cx, 17 + bob, eyeColor, 1);
+      front.fillSymProfile(
+        cx,
+        [
+          [2, 21 + bob],
+          [6, 24 + bob],
+          [2, 27 + bob],
+        ],
+        eyeColor,
+        primary,
+        '#FFFFFF'
+      );
+      front.fillRect(cx - 1, 22 + bob, 2, 5, OUTLINE);
+      front.set(cx - 2, 23 + bob, '#FFFFFF');
       break;
     }
 
     case 'frostgiant': {
-      // Jagged glacier shoulder spires
-      for (const side of [-1, 1]) {
-        back.drawLine(cx + side * 9, 24 + bob, cx + side * 18, 11 + bob, '#BAE6FD', 3);
-        back.drawLine(cx + side * 12, 27 + bob, cx + side * 19, 20 + bob, '#7DD3FC', 3);
-      }
+      // 1. Towering Jagged Glacier Shoulder Shards + Frost-Gauntlet Fists!
+      const fistY = 32 + (frame === 1 ? -2 : 2);
+      back.mirrorPoly(
+        cx,
+        [
+          [9, 19 + bob],
+          [19, 6 + bob],
+          [24, 15 + bob],
+          [27, 12 + bob],
+          [22, 24 + bob],
+        ],
+        '#BAE6FD',
+        '#38BDF8',
+        '#FFFFFF',
+        '#0284C7'
+      );
+      back.mirrorPoly(
+        cx,
+        [
+          [18, fistY - 4],
+          [25, fistY - 2],
+          [24, fistY + 7],
+          [17, fistY + 5],
+        ],
+        primary,
+        secondary,
+        '#E0F2FE',
+        dark
+      );
       back.applyOutline();
 
-      body.fillEllipse(cx, 25 + bob, 12, 13, primary, secondary, hi);
-      // Pixel braided ice beard
-      body.fillEllipse(cx, 31 + bob, 8, 8, '#E0F2FE', '#BAE6FD', '#FFFFFF');
+      // 2. Winged/Horned Jotunn War-Helm + Heroic V-Tapered Chest + Icicle Beard!
+      body.fillSymProfile(
+        cx,
+        [
+          [6, 12 + bob],
+          [14, 21 + bob], // broad warrior chest
+          [10, 29 + bob],
+          [6, 36 + bob], // narrow runic war-belt!
+          [8, 40 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      // Sweeping horned Viking war-helm
+      body.mirrorPoly(
+        cx,
+        [
+          [5, 13 + bob],
+          [13, 6 + bob],
+          [11, 14 + bob],
+        ],
+        '#E2E8F0',
+        '#94A3B8',
+        '#FFFFFF'
+      );
+      // Sharp jagged icicle war-beard tapering to a point!
+      body.fillSymProfile(
+        cx,
+        [
+          [6, 21 + bob],
+          [7, 25 + bob],
+          [4, 30 + bob],
+          [1, 35 + bob],
+        ],
+        '#E0F2FE',
+        '#7DD3FC',
+        '#FFFFFF'
+      );
+      // Armored Jotunn war-boots
+      body.mirrorPoly(
+        cx,
+        [
+          [4, 39 + bob],
+          [10, 39 + bob],
+          [12, 54],
+          [6, 54],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
       body.applyOutline();
 
-      drawPixelEyes(front, cx, 20 + bob, 5, eyeColor, isHurt);
+      // 3. Glowing frost-belt buckle & fierce Jotunn eyes!
+      front.fillRect(cx - 2, 35 + bob, 5, 3, eyeColor);
+      front.set(cx, 36 + bob, '#FFFFFF');
+      drawFierceSlantEyes(front, cx, 18 + bob, 3, eyeColor, isHurt);
       break;
     }
 
     case 'colossus': {
-      // Rotating brass gear teeth behind torso
-      const rotOffset = frame === 1 ? 0.4 : 0;
-      for (let i = 0; i < 8; i++) {
-        const ang = (i * Math.PI) / 4 + rotOffset;
-        const gx = cx + Math.cos(ang) * 16;
-        const gy = 25 + Math.sin(ang) * 16;
-        back.fillRect(gx - 2, gy - 2, 5, 5, secondary, dark);
-      }
-      back.fillEllipse(cx, 25, 14, 14, secondary, dark);
+      // 1. Winged Dreadnought Back-Thrusters / Shoulder Cannons + Forearm Plasma Blades!
+      const thrustShift = frame === 1 ? -2 : 1;
+      back.mirrorPoly(
+        cx,
+        [
+          [8, 17 + bob],
+          [24, 9 + thrustShift],
+          [28, 18 + thrustShift],
+          [18, 26 + bob],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
+      // Twin forearm mecha-gauntlets with glowing plasma Katar blades!
+      back.mirrorPoly(
+        cx,
+        [
+          [18, 27 + bob],
+          [24, 29 + bob],
+          [23, 38 + bob],
+          [17, 36 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      back.mirrorPoly(
+        cx,
+        [
+          [20, 37 + bob],
+          [24, 38 + bob],
+          [22, 50 + bob],
+        ],
+        eyeColor,
+        primary,
+        '#FFFFFF'
+      );
       back.applyOutline();
 
-      // Armored chassis
-      body.fillRect(cx - 10, 14 + bob, 21, 23, primary, secondary);
+      // 2. Sleek Mecha-Knight V-Tapered Chassis + Narrow Hydraulic Waist + Armored Greaves!
+      body.fillSymProfile(
+        cx,
+        [
+          [5, 12 + bob], // mecha helm
+          [7, 18 + bob],
+          [14, 21 + bob], // angled chest armor
+          [11, 28 + bob],
+          [5, 34 + bob], // narrow hydraulic waist!
+          [7, 38 + bob], // pelvic guard
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
+      // Gundam/Paladin V-Fin Crest on Helm!
+      body.mirrorPoly(
+        cx,
+        [
+          [1, 13 + bob],
+          [11, 7 + bob],
+          [8, 12 + bob],
+        ],
+        '#FDE047',
+        '#CA8A04',
+        '#FFFFFF'
+      );
+      // Angular mecha thigh & shin thrusters
+      body.mirrorPoly(
+        cx,
+        [
+          [4, 38 + bob],
+          [10, 39 + bob],
+          [13, 55],
+          [7, 55],
+          [5, 45 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
       body.applyOutline();
 
-      // Glowing visor bar & furnace grate
-      front.fillRect(cx - 6, 18 + bob, 13, 3, eyeColor);
-      front.fillRect(cx - 4, 19 + bob, 9, 1, '#FFFFFF');
-      front.fillEllipse(cx, 29 + bob, 5, 5, eyeColor, secondary, '#FFFFFF');
+      // 3. Dark Recessed Knight T-Visor & Hexagonal Chest Reactor Core!
+      front.fillRect(cx - 5, 15 + bob, 11, 3, OUTLINE);
+      front.fillRect(cx - 1, 17 + bob, 3, 4, OUTLINE);
+      drawFierceSlantEyes(front, cx, 16 + bob, 3, eyeColor, isHurt);
+      front.fillSymProfile(
+        cx,
+        [
+          [3, 23 + bob],
+          [5, 26 + bob],
+          [2, 30 + bob],
+        ],
+        eyeColor,
+        secondary,
+        '#FFFFFF'
+      );
+      front.set(cx, 26 + bob, '#FFFFFF');
       break;
     }
 
     case 'seraph': {
-      // 6 pixel astral wings + halo ring
-      const wingShift = frame === 1 ? -2 : 1;
-      for (const side of [-1, 1]) {
-        back.drawLine(cx, 24, cx + side * 21, 12 + wingShift, primary, 3);
-        back.drawLine(cx, 24, cx + side * 21, 24, secondary, 3);
-        back.drawLine(cx, 24, cx + side * 19, 36 - wingShift, primary, 3);
-      }
+      // 1. Six Sweeping Feathered Sword-Wings (Upper, Mid, Lower) + Golden Ophanim Halo!
+      const flap = frame === 1 ? -3 : 2;
+      // Upper great-wings
+      back.mirrorPoly(
+        cx,
+        [
+          [4, 21 + bob],
+          [19, 6 + flap],
+          [30, 8 + flap],
+          [23, 17 + flap],
+          [8, 24 + bob],
+        ],
+        primary,
+        secondary,
+        '#FFFFFF',
+        dark
+      );
+      // Middle blade-wings
+      back.mirrorPoly(
+        cx,
+        [
+          [5, 26 + bob],
+          [29, 23 - flap],
+          [24, 31 - flap],
+          [7, 30 + bob],
+        ],
+        secondary,
+        dark,
+        hi,
+        abyss
+      );
+      // Lower lance-wings
+      back.mirrorPoly(
+        cx,
+        [
+          [4, 32 + bob],
+          [22, 46 + flap],
+          [15, 52 + flap],
+          [4, 38 + bob],
+        ],
+        primary,
+        secondary,
+        hi,
+        dark
+      );
       back.applyOutline();
 
-      // Golden pixel Ophanim ring
-      for (let a = 0; a < 24; a++) {
-        const ang = (a / 24) * Math.PI * 2;
-        const rx = cx + Math.cos(ang) * 13;
-        const ry = 24 + Math.sin(ang) * 8;
-        body.fillRect(rx - 1, ry - 1, 2, 2, '#FDE047');
+      // 2. Intersecting Golden Ophanim Ring + Slender Celestial Spear-Knight Core!
+      for (let a = 0; a < 32; a++) {
+        const ang = (a / 32) * Math.PI * 2;
+        const rx = cx + Math.cos(ang) * 15;
+        const ry = 27 + bob + Math.sin(ang) * 6;
+        body.set(rx, ry, a % 2 === 0 ? '#FEF08A' : '#F59E0B');
       }
-      body.fillEllipse(cx, 24 + bob, 7, 7, OUTLINE, OUTLINE);
+      body.fillSymProfile(
+        cx,
+        [
+          [1, 9 + bob], // tall spire crown
+          [5, 18 + bob],
+          [7, 25 + bob],
+          [4, 34 + bob], // slender waist
+          [6, 40 + bob],
+          [1, 51 + bob], // floating lance tail
+        ],
+        '#F8FAFC',
+        primary,
+        '#FFFFFF',
+        secondary
+      );
       body.applyOutline();
 
-      front.fillEllipse(cx, 24 + bob, 4.5, 4.5, eyeColor, primary, '#FFFFFF');
-      front.fillRect(cx - 1, 22 + bob, 2, 5, OUTLINE);
+      // 3. Blazing Vertical Astral Eye!
+      front.fillSymProfile(
+        cx,
+        [
+          [1, 22 + bob],
+          [4, 26 + bob],
+          [1, 30 + bob],
+        ],
+        eyeColor,
+        primary,
+        '#FFFFFF'
+      );
+      front.fillRect(cx, 23 + bob, 1, 7, OUTLINE);
       break;
     }
 
     case 'mimic': {
-      const open = frame === 1 ? 3 : 1;
-      // Lower wooden/gold chest
-      body.fillRect(cx - 13, 25, 27, 13, secondary, dark);
-      body.fillRect(cx - 12, 22 - open, 25, 4 + open, '#450A0A');
-      // Upper golden lid
-      body.fillRect(cx - 14, 13 - open, 29, 9, primary, secondary);
-      body.fillRect(cx - 14, 13 - open, 29, 2, '#FEF08A');
+      // 1. Spider-Claw Iron Chest Legs + Whipping Forked Demon Tongue!
+      const snap = frame === 1 ? 3 : 0;
+      for (const side of [-1, 1]) {
+        back.drawLine(cx + side * 9, 43, cx + side * 18, 47 - snap, secondary, 2);
+        back.drawLine(cx + side * 18, 47 - snap, cx + side * 21, 54, dark, 2);
+        back.drawLine(cx + side * 5, 45, cx + side * 11, 55, secondary, 2);
+      }
+      back.applyOutline();
+
+      // 2. Splayed Gothic Demon-Chest (Wide Horned Lid + Narrow Pinched Base + Cavernous Maw!)
+      // Cavernous abyssal throat
+      body.fillSymProfile(
+        cx,
+        [
+          [14, 19 - snap],
+          [16, 28],
+          [11, 38],
+        ],
+        '#2A0610',
+        '#140308'
+      );
+      // Thrown-back arched iron-bound upper lid with corner spikes!
+      body.fillSymProfile(
+        cx,
+        [
+          [11, 10 - snap],
+          [17, 15 - snap],
+          [19, 21 - snap],
+          [14, 22 - snap],
+        ],
+        primary,
+        secondary,
+        '#FEF08A',
+        dark
+      );
+      body.mirrorPoly(
+        cx,
+        [
+          [16, 15 - snap],
+          [23, 9 - snap],
+          [19, 19 - snap],
+        ],
+        '#FDE047',
+        '#B45309',
+        '#FFFFFF'
+      );
+      // Tapered lower iron-bound jaw/chest (narrower at bottom — NOT a boxy rectangle!)
+      body.fillSymProfile(
+        cx,
+        [
+          [16, 33],
+          [13, 41],
+          [9, 46],
+        ],
+        secondary,
+        dark,
+        primary,
+        abyss
+      );
       body.applyOutline();
 
-      // Jagged white pixel teeth + red tongue
-      for (let tx = -10; tx <= 10; tx += 4) {
-        front.fillRect(cx + tx, 22 - open, 2, 2, '#FFFFFF');
+      // 3. Sharp Triangular Sawtooth Fangs, Iron Lockplate, Lashing Forked Tongue & Abyss Eyes!
+      for (const dx of [-12, -7, -2, 3, 8, 13]) {
+        // Upper triangular shark-fangs stabbing down
+        front.fillPoly(
+          [
+            [cx + dx - 2, 21 - snap],
+            [cx + dx + 2, 21 - snap],
+            [cx + dx, 27 - snap],
+          ],
+          '#FFFFFF',
+          '#CBD5E1'
+        );
       }
-      front.fillRect(cx - 2, 25, 5, 4, '#FF3366');
-      drawPixelEyes(front, cx, 17 - open, 5, eyeColor, isHurt);
+      for (const dx of [-10, -5, 0, 5, 10]) {
+        // Lower triangular shark-fangs stabbing up
+        front.fillPoly(
+          [
+            [cx + dx - 2, 34],
+            [cx + dx + 2, 34],
+            [cx + dx, 28],
+          ],
+          '#F8FAFC',
+          '#94A3B8'
+        );
+      }
+      // Forged iron chest lockplate on lower jaw
+      front.fillRect(cx - 3, 35, 7, 5, '#94A3B8', '#475569');
+      front.set(cx, 37, OUTLINE);
+      // Lashing forked crimson tongue
+      const tSway = frame === 1 ? 4 : -3;
+      front.drawLine(cx, 30, cx + tSway * 2, 38, '#FF3366', 2);
+      front.drawLine(cx + tSway * 2, 38, cx + tSway * 3 + 4, 43, '#FF3366', 1);
+      front.drawLine(cx + tSway * 2, 38, cx + tSway * 3 - 2, 44, '#FF3366', 1);
+
+      drawFierceSlantEyes(front, cx, 16 - snap, 6, eyeColor, isHurt);
       break;
     }
   }
@@ -1591,15 +2373,34 @@ function buildMonsterPixelGrid(
   base.mergeFrom(body);
   base.mergeFrom(front);
 
-  // Pixel Boss Crown Topper!
+  // Fierce Spiked Dark-Iron / Crimson Boss War-Crest & Shoulder Power Sparks (NO flat box hat!)
   if (isBoss) {
-    const crown = new PixelGridBuffer(48, 48);
-    const crownCol = isMajorBoss ? '#FF3366' : '#FFE44D';
-    const crownDark = isMajorBoss ? '#9E0018' : '#EA7E00';
-    crown.fillRect(cx - 7, 5, 15, 4, crownCol, crownDark);
-    crown.fillRect(cx - 7, 2, 2, 3, crownCol);
-    crown.fillRect(cx - 1, 1, 3, 4, crownCol);
-    crown.fillRect(cx + 6, 2, 2, 3, crownCol);
+    const crown = new PixelGridBuffer(64, 64);
+    const crestCol = isMajorBoss ? '#FF3366' : '#FACC15';
+    const crestDark = isMajorBoss ? '#9F1239' : '#B45309';
+    // Center spear-spire + swept twin war-horns
+    crown.fillSymProfile(
+      cx,
+      [
+        [0, 1],
+        [2, 5],
+        [1, 9],
+      ],
+      crestCol,
+      crestDark,
+      '#FFFFFF'
+    );
+    crown.mirrorPoly(
+      cx,
+      [
+        [2, 7],
+        [9, 2],
+        [6, 9],
+      ],
+      crestCol,
+      crestDark,
+      '#FFFFFF'
+    );
     crown.set(cx, 6, '#FFFFFF');
     crown.applyOutline();
     base.mergeFrom(crown);

@@ -290,7 +290,7 @@ export class GameRenderer {
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
-      const spriteSize = Math.round(mr * 2.1 * m.scale * pop);
+      const spriteSize = Math.round(mr * 2.22 * m.scale * pop);
 
       // Dynamic height-scaled ground shadow tracking the jumping monster!
       const restPy = Math.round(
@@ -302,7 +302,7 @@ export class GameRenderer {
         ctx,
         drawPx,
         groundPy + 2,
-        Math.round(spriteSize * 0.36 * shadowScale),
+        Math.round(spriteSize * 0.34 * shadowScale),
         Math.max(2, Math.round(4 * shadowScale))
       );
 
@@ -314,8 +314,8 @@ export class GameRenderer {
             ? pack.hurt
             : pack.frames[frame];
 
-      const w = Math.round(spriteSize * (1 + m.squash));
-      const h = Math.round(spriteSize * (1 - m.squash * 0.8));
+      const w = Math.round(spriteSize * (1 + m.squash * 0.42));
+      const h = Math.round(spriteSize * (1 - m.squash * 0.48));
       const airLean = m.inAir ? Math.max(-0.14, Math.min(0.14, m.vx * 0.00038)) : 0;
 
       ctx.save();
@@ -566,7 +566,7 @@ export class GameRenderer {
     if (progress > 0.7 && Math.floor(progress * 24) % 2 === 0) return;
     const pack = getMonsterPixelSprites(monster);
     const sprite = monster.hitFlash > 0 && progress < 0.25 ? pack.flash[0] : pack.frames[0];
-    const size = Math.round(pr * 2.1 * monster.scale);
+    const size = Math.round(pr * 2.22 * monster.scale);
     const sep = Math.round(progress * 16);
     const nx = Math.round(-Math.sin(slashAngle) * sep);
     const ny = Math.round(Math.cos(slashAngle) * sep);

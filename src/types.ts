@@ -220,6 +220,8 @@ export interface SlashArc {
   isWeakSpot: boolean;
   isSpirit: boolean;
   isHeavenly: boolean;
+  isGrandCurve?: boolean;
+  curvePoints?: Array<{ x: number; y: number }>;
   life: number;
   maxLife: number;
 }

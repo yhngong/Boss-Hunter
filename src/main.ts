@@ -132,9 +132,9 @@ window.addEventListener(
   { passive: true }
 );
 
-window.addEventListener('pointerup', () => {
+window.addEventListener('pointerup', (e) => {
   isArenaBladeHeld = false;
-  engine.endBladeHold();
+  engine.endBladeHold(e.clientX, e.clientY);
 });
 
 window.addEventListener('pointercancel', () => {

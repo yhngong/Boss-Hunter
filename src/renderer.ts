@@ -1,4 +1,4 @@
-import { getBiomeForStage } from './data';
+import { SWORD_SKINS, getBiomeForStage } from './data';
 import { GameEngine } from './engine';
 import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
 import { BossOrb, LightningBolt, MonsterInstance, SkyCacheMeteor, SlashArc } from './types';
@@ -1229,8 +1229,13 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 2. Render 24x24 Pixel Sword Sprite + Spinning Cyclone / Swing Afterimages!
+    // 2. Render 28x28 Pixel Sword Sprite + Spinning Cyclone / Swing Afterimages!
     const sp = this.engine.swingProgress;
+    const half = Math.floor(sprite.width / 2);
+    const pivot = skin.shape === 'dirk' ? 14 : 18;
+    const isZenith = skin.shape === 'zenith';
+    const componentSkins = isZenith ? SWORD_SKINS.filter((s) => s.shape !== 'zenith') : [];
+
     ctx.save();
     ctx.translate(tipPx, tipPy);
 
@@ -1244,25 +1249,33 @@ export class GameRenderer {
         for (let s = 0; s < 14; s++) {
           const u = s / 13;
           const a = base - dir * u * 1.9;
-          const rx = Math.round(Math.cos(a) * 14);
-          const ry = Math.round(Math.sin(a) * 14);
+          const rx = Math.round(Math.cos(a) * 15);
+          const ry = Math.round(Math.sin(a) * 15);
           ctx.fillStyle = u < 0.22 ? '#FFFFFF' : u < 0.65 ? skin.slashColor : skin.slashGlow;
           const sz = u < 0.45 ? 2 : 1;
           ctx.fillRect(rx - Math.floor(sz / 2), ry - Math.floor(sz / 2), sz, sz);
         }
       }
 
-      // 3 spinning afterimage swords around center!
-      for (const lag of [0.95, 0.6, 0.3]) {
+      // 3 spinning afterimage swords around center (Zenith flings its 12 component swords!)
+      const lags = [0.95, 0.6, 0.3];
+      for (let li = 0; li < lags.length; li++) {
+        const lag = lags[li];
+        const ghostSprite =
+          isZenith && componentSkins.length > 0
+            ? getSwordPixelSprite(
+                componentSkins[(Math.floor(this.clock * 16) + li * 4) % componentSkins.length]
+              )
+            : sprite;
         ctx.save();
-        ctx.globalAlpha = lag === 0.95 ? 0.2 : lag === 0.6 ? 0.34 : 0.52;
+        ctx.globalAlpha = lag === 0.95 ? 0.32 : lag === 0.6 ? 0.48 : 0.65;
         ctx.rotate(spinAng - dir * lag);
-        ctx.drawImage(sprite, -12, -12);
+        ctx.drawImage(ghostSprite, -half, -half);
         ctx.restore();
       }
 
       ctx.rotate(spinAng);
-      ctx.drawImage(sprite, -12, -12);
+      ctx.drawImage(sprite, -half, -half);
       ctx.restore();
       return;
     }
@@ -1287,27 +1300,41 @@ export class GameRenderer {
       ctx.fillStyle = skin.slashColor;
       for (let a = -6; a <= 6; a++) {
         const ang = -Math.PI * 0.75 + swingAngleOffset * 0.55 + a * 0.14;
-        const sx = Math.round(12 + Math.cos(ang) * 15);
-        const sy = Math.round(12 + Math.sin(ang) * 15);
+        const sx = Math.round(14 + Math.cos(ang) * 17);
+        const sy = Math.round(14 + Math.sin(ang) * 17);
         ctx.fillRect(sx, sy, 2, 2);
       }
       ctx.restore();
 
-      // 2 Ghost Afterimage Swords fanning behind the blade!
-      for (const lag of [0.55, 0.28]) {
+      // Ghost Afterimage Swords fanning behind the blade (Zenith summons component swords!)
+      const swingLags = isZenith ? [0.72, 0.48, 0.24] : [0.55, 0.28];
+      for (let li = 0; li < swingLags.length; li++) {
+        const lag = swingLags[li];
+        const ghostSprite =
+          isZenith && componentSkins.length > 0
+            ? getSwordPixelSprite(
+                componentSkins[
+                  (this.engine.state.stats.totalSlashes * 3 + li * 4) % componentSkins.length
+                ]
+              )
+            : sprite;
         ctx.save();
-        ctx.globalAlpha = lag === 0.55 ? 0.28 : 0.48;
-        ctx.translate(15, 15);
+        ctx.globalAlpha = isZenith
+          ? 0.34 + (swingLags.length - li) * 0.16
+          : lag === 0.55
+            ? 0.28
+            : 0.48;
+        ctx.translate(pivot, pivot);
         ctx.rotate(swingAngleOffset * (1 - lag));
-        ctx.translate(-15, -15);
-        ctx.drawImage(sprite, -1, -1);
+        ctx.translate(-pivot, -pivot);
+        ctx.drawImage(ghostSprite, -1, -1);
         ctx.restore();
       }
 
-      // Main blade pivoted around hilt at (15, 15)
-      ctx.translate(15, 15);
+      // Main blade pivoted around hilt
+      ctx.translate(pivot, pivot);
       ctx.rotate(swingAngleOffset);
-      ctx.translate(-15, -15);
+      ctx.translate(-pivot, -pivot);
     }
 
     // Shadow Twin spectral blade trailing behind cursor when Shadow Twin boon is active!

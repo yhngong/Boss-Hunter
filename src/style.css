@@ -860,6 +860,7 @@ body {
   background: #0d0f14;
   border: 1.5px solid var(--card-border);
   padding: 3px;
+  image-rendering: pixelated;
   flex-shrink: 0;
 }
 

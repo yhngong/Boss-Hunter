@@ -395,6 +395,10 @@ body {
   margin-bottom: 6px;
 }
 
+.boss-hud-plate:has(#hp-bar-outer.hidden) .monster-name-row {
+  margin-bottom: 0;
+}
+
 .monster-plate-name {
   font-family: 'Silkscreen', monospace;
   font-size: 15px;

@@ -1,6 +1,6 @@
 import { getBiomeForStage } from './data';
 import { GameEngine } from './engine';
-import { getMonsterPixelSprites, getSwordPixelSprite, renderLiveMonsterSprite } from './sprites';
+import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
 import { MonsterInstance, SlashArc } from './types';
 
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
@@ -161,8 +161,19 @@ export class GameRenderer {
       groundY,
     };
 
-    if (this.engine.monster && this.engine.monster.spawnAnim === 0) {
-      this.engine.monster.x = Math.floor(stageWidth * 0.5);
+    if (this.engine.monsters.length > 0 && this.engine.monsters.every((u) => u.spawnAnim === 0)) {
+      const n = this.engine.monsters.length;
+      const span = Math.min(520, Math.max(200, stageWidth * 0.62));
+      this.engine.monsters.forEach((u, idx) => {
+        if (n === 1) {
+          u.x = Math.floor(stageWidth * 0.5);
+        } else {
+          const slotU = idx / (n - 1) - 0.5;
+          u.x = Math.floor(stageWidth * 0.5 + slotU * span);
+        }
+        const restY = groundY - monsterRadius * u.scale * 0.75;
+        u.y = restY - (30 + (idx % 3) * 14);
+      });
     }
 
     if (!this.engine.cursorVisible) {
@@ -282,15 +293,17 @@ export class GameRenderer {
       );
     }
 
-    // 5. Current Live Articulated 72x72 Pixel-Rig Monster / Boss!
-    const m = this.engine.monster;
-    if (m && m.hp > 0) {
+    // 5. Current Live Jumping 48x48 Round Pixel Monsters (2-6 Small Bosses or 1 Big Final Boss!)
+    const activeMonsters = this.engine.monsters
+      .filter((u) => u && u.hp > 0)
+      .sort((a, b) => a.y - b.y);
+
+    // Draw all ground shadows first so overlapping jumps layer cleanly!
+    for (const m of activeMonsters) {
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
-      const spriteSize = Math.round(mr * 2.34 * m.scale * pop);
-
-      // Dynamic height-scaled ground shadow tracking the jumping monster!
+      const spriteSize = Math.round(mr * 2.1 * m.scale * pop);
       const restPy = Math.round(
         (this.engine.arena.groundY - this.engine.arena.monsterRadius * m.scale * 0.75) / PIXEL_SCALE
       );
@@ -300,15 +313,37 @@ export class GameRenderer {
         ctx,
         drawPx,
         groundPy + 2,
-        Math.round(spriteSize * 0.34 * shadowScale),
-        Math.max(2, Math.round(4 * shadowScale))
+        Math.max(4, Math.round(spriteSize * 0.36 * shadowScale)),
+        Math.max(2, Math.round(4 * shadowScale * Math.min(1, m.scale + 0.35)))
       );
+    }
 
-      const sprite = renderLiveMonsterSprite(m, this.clock);
-      // Limbs, knees, wings, and torso lean articulate natively on the pixel grid!
-      const w = spriteSize;
-      const h = spriteSize;
-      ctx.drawImage(sprite, Math.round(drawPx - w / 2), Math.round(drawPy - h / 2), w, h);
+    for (const m of activeMonsters) {
+      const frame: 0 | 1 =
+        m.stunTimer > 0 ? 0 : Math.floor((this.clock + m.seed * 0.13) * 3.2) % 2 === 0 ? 0 : 1;
+      const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
+      const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
+      const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
+      const spriteSize = Math.max(12, Math.round(mr * 2.1 * m.scale * pop));
+      const scaledMr = mr * m.scale;
+
+      const pack = getMonsterPixelSprites(m);
+      const sprite =
+        m.hitFlash > 0
+          ? pack.flash[frame]
+          : m.hurtTimer > 0
+            ? pack.hurt
+            : pack.frames[frame];
+
+      const w = Math.max(10, Math.round(spriteSize * (1 + m.squash)));
+      const h = Math.max(10, Math.round(spriteSize * (1 - m.squash * 0.8)));
+      const airLean = m.inAir ? Math.max(-0.14, Math.min(0.14, m.vx * 0.00038)) : 0;
+
+      ctx.save();
+      ctx.translate(drawPx, drawPy);
+      if (airLean !== 0) ctx.rotate(airLean);
+      ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
+      ctx.restore();
 
       // Sizzling glowing sword cut scars across the monster's hide (quick smooth fade!)
       for (const wd of m.wounds) {
@@ -316,8 +351,8 @@ export class GameRenderer {
         if (wt >= 1) continue;
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.pow(1 - wt, 1.25));
-        const wx = Math.round(drawPx + wd.offsetX * mr);
-        const wy = Math.round(drawPy + wd.offsetY * mr);
+        const wx = Math.round(drawPx + wd.offsetX * scaledMr);
+        const wy = Math.round(drawPy + wd.offsetY * scaledMr);
         const half = Math.max(2, Math.round(((wd.length / PIXEL_SCALE) * (1 - wt * 0.45)) / 2));
         const ca = Math.cos(wd.angle);
         const sa = Math.sin(wd.angle);
@@ -333,18 +368,18 @@ export class GameRenderer {
       // 6. Pixel Weak-Spot Crosshair Reticle!
       if (m.weakSpot) {
         const ws = m.weakSpot;
-        const wx = Math.round(drawPx + ws.offsetX * mr);
-        const wy = Math.round(drawPy + ws.offsetY * mr);
+        const wx = Math.round(drawPx + ws.offsetX * scaledMr);
+        const wy = Math.round(drawPy + ws.offsetY * scaledMr);
         const blinkOn = Math.floor(this.clock * 12) % 4 !== 0;
         if (blinkOn) {
-          this.drawPixelWeakSpot(ctx, wx, wy, Math.max(6, Math.round(ws.radius / PIXEL_SCALE)));
+          this.drawPixelWeakSpot(ctx, wx, wy, Math.max(4, Math.round(ws.radius / PIXEL_SCALE)));
         }
       }
 
-      // 6b. Orbiting 16-Bit Pixel Stun Stars when Boss is stunned!
+      // 6b. Orbiting 16-Bit Pixel Stun Stars when stunned!
       if (m.stunTimer > 0) {
         const crownY = Math.round(drawPy - h * 0.5 - 4);
-        const orbitRx = Math.max(10, Math.round(w * 0.34));
+        const orbitRx = Math.max(7, Math.round(w * 0.34));
         for (let st = 0; st < 3; st++) {
           const ang = this.clock * 6.5 + (st * Math.PI * 2) / 3;
           const sx = Math.round(drawPx + Math.cos(ang) * orbitRx);
@@ -552,7 +587,7 @@ export class GameRenderer {
     if (progress > 0.7 && Math.floor(progress * 24) % 2 === 0) return;
     const pack = getMonsterPixelSprites(monster);
     const sprite = monster.hitFlash > 0 && progress < 0.25 ? pack.flash[0] : pack.frames[0];
-    const size = Math.round(pr * 2.34 * monster.scale);
+    const size = Math.max(12, Math.round(pr * 2.1 * monster.scale));
     const sep = Math.round(progress * 16);
     const nx = Math.round(-Math.sin(slashAngle) * sep);
     const ny = Math.round(Math.cos(slashAngle) * sep);

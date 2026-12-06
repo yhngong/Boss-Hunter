@@ -1170,7 +1170,12 @@ function updateFastHud(): void {
   if (m.isBoss) {
     waveBadgeEl.textContent = m.isMajorBoss ? 'WORLD BOSS' : 'BOSS';
     waveBadgeEl.classList.add('boss-mode');
+    hpBarOuterEl.classList.remove('hidden');
     hpBarOuterEl.classList.add('boss-hp');
+
+    const hpPct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 0;
+    hpBarFillEl.style.width = `${hpPct}%`;
+    hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
 
     bossTimerWrapEl.classList.remove('hidden');
     const ratio = Math.max(0, Math.min(1, engine.bossTimer / engine.bossTimerMax));
@@ -1185,7 +1190,10 @@ function updateFastHud(): void {
       ? 'MIMIC'
       : `${Math.min(waves, engine.state.waveInStage)} / ${waves}`;
     waveBadgeEl.classList.remove('boss-mode');
+    // Hide HP completely for the 2-6 little bosses!
+    hpBarOuterEl.classList.add('hidden');
     hpBarOuterEl.classList.remove('boss-hp');
+    hpBarTextEl.textContent = '';
     bossTimerWrapEl.classList.add('hidden');
 
     if (engine.state.farmingMode) {
@@ -1196,10 +1204,6 @@ function updateFastHud(): void {
       bossToggleBtn.classList.add('hidden');
     }
   }
-
-  const hpPct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 0;
-  hpBarFillEl.style.width = `${hpPct}%`;
-  hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
 
   if (engine.comboCount >= 2) {
     const bonusPct = Math.min(25, Math.floor(engine.comboCount * 0.5));

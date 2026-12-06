@@ -515,7 +515,10 @@ export class GameEngine {
     if (isBoss) {
       // Stage Final Boss: ONE big commanding Boss!
       const scale = isMajorBoss ? 1.24 : 1.14;
-      const restY = this.arena.groundY - this.arena.monsterRadius * scale * 0.75;
+      const r = this.arena.monsterRadius * scale;
+      const restY = this.arena.groundY - r * 0.75;
+      const ceilingY = Math.max(145, this.arena.height * 0.25 + r * 0.35);
+      const isDragon = identity.archetype === 'wyvern';
       const spawnOffsetX = (Math.random() - 0.5) * Math.min(200, this.arena.width * 0.25);
 
       const bossUnit: MonsterInstance = {
@@ -523,11 +526,11 @@ export class GameEngine {
         epithet: identity.epithet,
         archetype: identity.archetype,
         x: this.arena.monsterX + spawnOffsetX,
-        y: restY - 45,
-        vx: (Math.random() < 0.5 ? -1 : 1) * (140 + Math.random() * 90),
-        vy: -160,
+        y: isDragon ? (ceilingY + (restY - r * 0.55)) * 0.5 : restY - 45,
+        vx: (Math.random() < 0.5 ? -1 : 1) * (isDragon ? 185 + Math.random() * 85 : 140 + Math.random() * 90),
+        vy: isDragon ? (Math.random() - 0.5) * 110 : -160,
         inAir: true,
-        jumpCooldown: 0.22 + Math.random() * 0.3,
+        jumpCooldown: isDragon ? 0.55 + Math.random() * 0.45 : 0.22 + Math.random() * 0.3,
         crouchTimer: 0,
         usedMidAirHop: false,
         hp: maxHp,
@@ -547,7 +550,7 @@ export class GameEngine {
         stunTimer: 0,
         recoilX: 0,
         recoilY: 0,
-        squash: -0.1,
+        squash: isDragon ? 0 : -0.1,
         spawnAnim: 0,
         armorStagesBroken: 0,
         wounds: [],
@@ -561,11 +564,15 @@ export class GameEngine {
       const unitMaxHp = Math.max(3, Math.round((maxHp / packCount) * 1.1));
       const unitGold = Math.max(1, Math.ceil(goldReward / packCount));
       const spreadSpan = Math.min(520, Math.max(200, this.arena.width * 0.62));
+      const isDragon = identity.archetype === 'wyvern';
       const pack: MonsterInstance[] = [];
 
       for (let i = 0; i < packCount; i++) {
         const scale = (isMimic ? 0.46 : 0.45) + (Math.random() - 0.5) * 0.08;
-        const restY = this.arena.groundY - this.arena.monsterRadius * scale * 0.75;
+        const r = this.arena.monsterRadius * scale;
+        const restY = this.arena.groundY - r * 0.75;
+        const ceilingY = Math.max(145, this.arena.height * 0.25 + r * 0.35);
+        const skyFloorY = Math.max(ceilingY + 35, restY - 85);
         const slotU = packCount === 1 ? 0 : i / (packCount - 1) - 0.5;
         const jitterX = (Math.random() - 0.5) * 38;
         const spawnX = Math.max(
@@ -578,11 +585,15 @@ export class GameEngine {
           epithet: identity.epithet,
           archetype: identity.archetype,
           x: spawnX,
-          y: restY - (30 + Math.random() * 45),
-          vx: (i % 2 === 0 ? 1 : -1) * (120 + Math.random() * 110),
-          vy: -(110 + Math.random() * 110),
+          y: isDragon
+            ? ceilingY + 18 + Math.random() * Math.max(24, skyFloorY - ceilingY - 18)
+            : restY - (30 + Math.random() * 45),
+          vx: (i % 2 === 0 ? 1 : -1) * (isDragon ? 150 + Math.random() * 115 : 120 + Math.random() * 110),
+          vy: isDragon ? (Math.random() - 0.5) * 130 : -(110 + Math.random() * 110),
           inAir: true,
-          jumpCooldown: 0.08 + i * 0.09 + Math.random() * 0.22,
+          jumpCooldown: isDragon
+            ? 0.35 + i * 0.14 + Math.random() * 0.4
+            : 0.08 + i * 0.09 + Math.random() * 0.22,
           crouchTimer: 0,
           usedMidAirHop: false,
           hp: unitMaxHp,
@@ -602,7 +613,7 @@ export class GameEngine {
           stunTimer: 0,
           recoilX: 0,
           recoilY: 0,
-          squash: -0.1,
+          squash: isDragon ? 0 : -0.1,
           spawnAnim: 0,
           armorStagesBroken: 0,
           wounds: [],
@@ -2074,20 +2085,90 @@ export class GameEngine {
 
     const lowHpEnrage = m.isBoss && m.hp < m.maxHp * 0.5 ? 1.35 : 1.0;
 
+    // Dragons (wyvern) genuinely FLY across the sky — soaring, swooping, and banking without perching on the floor!
+    if (m.archetype === 'wyvern') {
+      const skyLowY = Math.max(ceilingY + 42, restY - (m.isBoss ? 58 : 78));
+      const skyMidY = (ceilingY + skyLowY) * 0.5;
+
+      // If just knocked onto the ground by a Spin Slash, immediately beat wings and take off back into the sky!
+      if (!m.inAir || m.y > skyLowY + 18) {
+        m.inAir = true;
+        m.crouchTimer = 0;
+        const launchDir =
+          Math.abs(m.vx) > 30 ? Math.sign(m.vx) : Math.random() < 0.5 ? 1 : -1;
+        m.vx = launchDir * (175 + Math.random() * 95) * lowHpEnrage;
+        m.vy = Math.min(m.vy, -320);
+        m.squash = -0.1;
+      }
+
+      // Ensure active horizontal flight speed
+      const minCruise = 135 * lowHpEnrage;
+      if (Math.abs(m.vx) < minCruise) {
+        const dir = m.vx === 0 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(m.vx);
+        m.vx = dir * (165 + Math.random() * 85) * lowHpEnrage;
+      }
+
+      // Periodic aerial swoops, climbs, and playful banking turns!
+      m.jumpCooldown -= dt;
+      if (m.jumpCooldown <= 0) {
+        m.jumpCooldown = (0.55 + Math.random() * 0.65) / lowHpEnrage;
+        const centerBias = (this.arena.width * 0.5 - m.x) / Math.max(1, this.arena.width * 0.5);
+        const turnChance = 0.28 + Math.abs(centerBias) * 0.35;
+        const dir =
+          Math.random() < turnChance
+            ? centerBias >= 0
+              ? 1
+              : -1
+            : Math.sign(m.vx) || 1;
+        m.vx = dir * (165 + Math.random() * 125) * lowHpEnrage;
+
+        // Swoop down if currently high, or flap powerfully upward if currently low!
+        const altitudeRatio = (m.y - ceilingY) / Math.max(1, skyLowY - ceilingY);
+        const climbBias = altitudeRatio > 0.58 ? -1 : altitudeRatio < 0.32 ? 1 : Math.random() < 0.55 ? -1 : 1;
+        m.vy = climbBias * (125 + Math.random() * 135) * lowHpEnrage;
+        if (climbBias < 0) {
+          m.squash = -0.09;
+        }
+      }
+
+      // Buoyant wing-lift keeps dragons smoothly undulating inside the sky band!
+      const pullToSkyBand = (skyMidY - m.y) * 2.4;
+      const wingWave = Math.sin(performance.now() * 0.007 + m.seed) * 190;
+      m.vy += (pullToSkyBand + wingWave) * dt;
+      m.vy *= Math.pow(0.45, dt);
+
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+
+      if (m.x <= minX) {
+        m.x = minX;
+        m.vx = Math.abs(m.vx);
+      } else if (m.x >= maxX) {
+        m.x = maxX;
+        m.vx = -Math.abs(m.vx);
+      }
+
+      if (m.y < ceilingY) {
+        m.y = ceilingY;
+        if (m.vy < 0) m.vy = Math.abs(m.vy) * 0.55 + 45;
+      } else if (m.y > skyLowY) {
+        m.y = skyLowY;
+        if (m.vy > 0) m.vy = -Math.abs(m.vy) * 0.65 - 75;
+      }
+      return;
+    }
+
     if (m.inAir) {
-      const gravity =
-        m.archetype === 'wyvern' || m.archetype === 'seraph' || m.archetype === 'lich'
-          ? 860
-          : 1180;
+      const gravity = m.archetype === 'seraph' || m.archetype === 'lich' ? 860 : 1180;
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       m.vy += gravity * dt;
 
-      // Flying / levitating archetypes perform a playful mid-air double-flap hop!
+      // Levitating archetypes perform a playful mid-air double-hop!
       if (
         !m.usedMidAirHop &&
         m.vy > 40 &&
-        (m.archetype === 'wyvern' || m.archetype === 'seraph' || m.archetype === 'lich') &&
+        (m.archetype === 'seraph' || m.archetype === 'lich') &&
         Math.random() < 0.45
       ) {
         m.usedMidAirHop = true;

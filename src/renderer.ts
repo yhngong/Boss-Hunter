@@ -171,8 +171,15 @@ export class GameRenderer {
           const slotU = idx / (n - 1) - 0.5;
           u.x = Math.floor(stageWidth * 0.5 + slotU * span);
         }
-        const restY = groundY - monsterRadius * u.scale * 0.75;
-        u.y = restY - (30 + (idx % 3) * 14);
+        const r = monsterRadius * u.scale;
+        const restY = groundY - r * 0.75;
+        if (u.archetype === 'wyvern') {
+          const ceilingY = Math.max(145, stageHeight * 0.25 + r * 0.35);
+          const skyLowY = Math.max(ceilingY + 42, restY - (u.isBoss ? 58 : 78));
+          u.y = ceilingY + 24 + ((idx * 37) % Math.max(20, Math.floor(skyLowY - ceilingY - 24)));
+        } else {
+          u.y = restY - (30 + (idx % 3) * 14);
+        }
       });
     }
 
@@ -319,8 +326,9 @@ export class GameRenderer {
     }
 
     for (const m of activeMonsters) {
+      const animRate = m.archetype === 'wyvern' ? (m.vy < 15 ? 6.2 : 4.2) : 3.2;
       const frame: 0 | 1 =
-        m.stunTimer > 0 ? 0 : Math.floor((this.clock + m.seed * 0.13) * 3.2) % 2 === 0 ? 0 : 1;
+        m.stunTimer > 0 ? 0 : Math.floor((this.clock + m.seed * 0.13) * animRate) % 2 === 0 ? 0 : 1;
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
@@ -337,7 +345,8 @@ export class GameRenderer {
 
       const w = Math.max(10, Math.round(spriteSize * (1 + m.squash)));
       const h = Math.max(10, Math.round(spriteSize * (1 - m.squash * 0.8)));
-      const airLean = m.inAir ? Math.max(-0.14, Math.min(0.14, m.vx * 0.00038)) : 0;
+      const leanFactor = m.archetype === 'wyvern' ? 0.00052 : 0.00038;
+      const airLean = m.inAir ? Math.max(-0.18, Math.min(0.18, m.vx * leanFactor)) : 0;
 
       ctx.save();
       ctx.translate(drawPx, drawPy);

@@ -189,6 +189,21 @@ export class GameRenderer {
       });
     }
 
+    if (this.engine.groundCrack) {
+      this.engine.groundCrack.y = groundY;
+      this.engine.groundCrack.x = Math.max(
+        90,
+        Math.min(stageWidth - 90, this.engine.groundCrack.x)
+      );
+    }
+    if (this.engine.darkFountain.active) {
+      this.engine.darkFountain.y = groundY;
+      this.engine.darkFountain.x = Math.max(
+        90,
+        Math.min(stageWidth - 90, this.engine.darkFountain.x)
+      );
+    }
+
     if (!this.engine.cursorVisible) {
       this.engine.cursorX = Math.floor(stageWidth * 0.57);
       this.engine.cursorY = Math.floor(groundY - monsterRadius * 0.68);
@@ -221,7 +236,20 @@ export class GameRenderer {
     const stageCenterPx = Math.round(this.engine.arena.monsterX / PIXEL_SCALE);
     const mr = Math.round(this.engine.arena.monsterRadius / PIXEL_SCALE);
 
-    const biome = getBiomeForStage(this.engine.state.stage);
+    const rawBiome = getBiomeForStage(this.engine.state.stage);
+    const fountainActive = this.engine.darkFountain.active;
+    const biome = fountainActive
+      ? {
+          ...rawBiome,
+          skyTop: '#020206',
+          skyMid: '#050712',
+          skyBottom: '#0a1022',
+          groundTop: '#0d1324',
+          groundBottom: '#04050a',
+          accentGlow: '#ffffff',
+          particleColor: '#cbd5e1',
+        }
+      : rawBiome;
 
     ctx.save();
     if (this.engine.shakeIntensity > 0.4) {
@@ -260,13 +288,27 @@ export class GameRenderer {
       }
     }
 
-    // Pixel Moon / Arcane Rift Orb behind battle stage + Occasional Shooting Star
-    this.drawPixelMoon(ctx, stageCenterPx, Math.floor(groundPy * 0.32), 18, biome.accentGlow);
-    this.drawShootingStar(ctx, stagePw, groundPy, biome.particleColor);
+    // Pixel Moon / Arcane Rift Orb behind battle stage (or ominous Dark Fountain sky!)
+    if (!fountainActive) {
+      this.drawPixelMoon(ctx, stageCenterPx, Math.floor(groundPy * 0.32), 18, biome.accentGlow);
+      this.drawShootingStar(ctx, stagePw, groundPy, biome.particleColor);
+    }
 
     // 2. Stepped Pixel Mountain / Citadel Silhouettes + Biome Landmarks
     this.drawPixelMountains(ctx, pw, groundPy, biome.skyTop, biome.groundBottom);
-    this.drawBiomeLandmarks(ctx, pw, groundPy, biome.id, biome.accentGlow);
+    if (!fountainActive) {
+      this.drawBiomeLandmarks(ctx, pw, groundPy, biome.id, biome.accentGlow);
+    }
+
+    // 2b. Roaring Dark Fountain Geyser (erupting from ground into the heavens!)
+    if (fountainActive) {
+      this.drawDarkFountain(
+        ctx,
+        Math.round(this.engine.darkFountain.x / PIXEL_SCALE),
+        groundPy,
+        stagePw
+      );
+    }
 
     // Ambient floating 1x1 / 2x2 pixel embers
     ctx.fillStyle = biome.particleColor;
@@ -294,6 +336,15 @@ export class GameRenderer {
       Math.max(55, Math.round(stagePw * 0.42)),
       biome.accentGlow
     );
+
+    // 3b. Small Zenith Floor Crack (waiting for Hunter's Iron Dirk strike!)
+    if (this.engine.groundCrack && !fountainActive) {
+      this.drawGroundCrack(
+        ctx,
+        Math.round(this.engine.groundCrack.x / PIXEL_SCALE),
+        groundPy + 2
+      );
+    }
 
     // 4. Dying Split-in-Two Pixel Monster Ghosts!
     for (const ghost of this.engine.dyingGhosts) {
@@ -393,7 +444,19 @@ export class GameRenderer {
         }
       }
 
-      // 6b. Elite Gilded Champion Sparkles + Elemental Burn & Chill Status Visuals!
+      // 6b. Elite Gilded Champion Sparkles, Roaring Titan Darkness Flakes + Elemental Status Visuals!
+      if (m.isRoaringTitan) {
+        for (let ti = 0; ti < 5; ti++) {
+          const phase = this.clock * 3.2 + ti * 1.35;
+          const tx = Math.round(drawPx + Math.cos(phase) * (w * 0.52));
+          const ty = Math.round(drawPy + Math.sin(phase * 1.3) * (h * 0.42));
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(tx - 1, ty - 1, 3, 3);
+          ctx.fillStyle = '#05050A';
+          ctx.fillRect(tx, ty, 1, 1);
+        }
+      }
+
       if (m.isChampion) {
         const sparkCount = 4;
         for (let spIdx = 0; spIdx < sparkCount; spIdx++) {
@@ -577,6 +640,124 @@ export class GameRenderer {
           ctx.fillRect(cx + x, cy + y, 1, 1);
         }
       }
+    }
+  }
+
+  private drawGroundCrack(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number
+  ): void {
+    // Jagged small stone fracture opened by Zenith's spin attack into the ground!
+    const segs: Array<[number, number, number]> = [
+      [-12, -1, 4],
+      [-8, 0, 5],
+      [-4, 1, 5],
+      [0, 0, 5],
+      [4, -1, 5],
+      [8, 1, 4],
+      [11, 2, 3],
+      [-6, 3, 3],
+      [2, 2, 4],
+    ];
+    // Rim highlight on fractured stone lips
+    ctx.fillStyle = '#CBD5E1';
+    for (const [dx, dy, len] of segs) {
+      ctx.fillRect(cx + dx, cy + dy - 1, len, 1);
+    }
+    // Deep pitch-black abyssal crack interior
+    ctx.fillStyle = '#020206';
+    for (const [dx, dy, len] of segs) {
+      ctx.fillRect(cx + dx, cy + dy, len, 3);
+    }
+    // Pulsing white/cyan subterranean Fountain Determination glint inside the crack!
+    const pulse = Math.floor(this.clock * 6) % 2 === 0;
+    ctx.fillStyle = pulse ? '#FFFFFF' : '#67E8F9';
+    ctx.fillRect(cx - 3, cy, 6, 2);
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(cx - 7, cy + 1, 3, 1);
+    ctx.fillRect(cx + 4, cy, 3, 1);
+
+    // Subtle rising dark/white pixel wisps seeping out of the crack
+    for (let i = 0; i < 4; i++) {
+      const lift = ((this.clock * 11 + i * 3.1) % 12);
+      const wx = cx + Math.round(Math.sin(this.clock * 4 + i * 2) * 5);
+      const wy = Math.round(cy - 2 - lift);
+      ctx.fillStyle = i % 2 === 0 ? '#FFFFFF' : '#05050A';
+      ctx.fillRect(wx, wy, 1, 2);
+    }
+  }
+
+  private drawDarkFountain(
+    ctx: CanvasRenderingContext2D,
+    fx: number,
+    groundPy: number,
+    stagePw: number
+  ): void {
+    const openT = this.engine.darkFountain.openTimer; // 1.15 -> 0 on eruption
+    const surgeScale = openT > 0.7 ? (1.15 - openT) / 0.45 : 1;
+
+    // 1. Billowing Roaring Dark Clouds pooling across the top of the sky!
+    for (let x = 0; x < stagePw; x += 2) {
+      const cloudH =
+        10 +
+        Math.floor(
+          Math.abs(
+            Math.sin(x * 0.06 + this.clock * 2.2) * 7 +
+              Math.cos(x * 0.13 - this.clock * 1.6) * 4
+          )
+        );
+      ctx.fillStyle = '#04040A';
+      ctx.fillRect(x, 0, 2, cloudH);
+      if ((x + Math.floor(this.clock * 8)) % 6 === 0) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(x, cloudH, 2, 1);
+      }
+    }
+
+    // 2. Towering surging Deltarune Dark Fountain Pillar (groundPy -> y = 0)!
+    const baseHalfW = Math.max(5, Math.round(13 * surgeScale));
+    for (let y = 0; y <= groundPy + 1; y++) {
+      const v = 1 - y / Math.max(1, groundPy); // 0 at ground, 1 at top of sky
+      const wave1 = Math.sin(y * 0.16 - this.clock * 14) * 2.4;
+      const wave2 = Math.cos(y * 0.09 - this.clock * 9.5) * 1.8;
+      const flare = 1 + v * 0.55 + (y > groundPy - 8 ? (8 - (groundPy - y)) * 0.12 : 0);
+      const hw = Math.max(3, Math.round(baseHalfW * flare + Math.sin(y * 0.22 - this.clock * 12)));
+      const cx = Math.round(fx + (wave1 + wave2) * 0.55);
+
+      // Outer billowing pitch-black shadow smoke & deep violet rim
+      ctx.fillStyle = '#030308';
+      ctx.fillRect(cx - hw - 3, y, hw * 2 + 7, 1);
+      ctx.fillStyle = (y + Math.floor(this.clock * 18)) % 3 === 0 ? '#4C1D95' : '#1E1B4B';
+      ctx.fillRect(cx - hw - 1, y, hw * 2 + 3, 1);
+
+      // Mid iridescent Dark-Fountain cyan / teal / cobalt ribbons
+      ctx.fillStyle = (y + Math.floor(this.clock * 22)) % 4 < 2 ? '#0284C7' : '#0D9488';
+      ctx.fillRect(cx - hw + 1, y, Math.max(2, hw * 2 - 1), 1);
+
+      const innerHw = Math.max(2, Math.round(hw * 0.55));
+      ctx.fillStyle = '#67E8F9';
+      ctx.fillRect(cx - innerHw, y, innerHw * 2 + 1, 1);
+
+      // Blinding white Determination Fountain core!
+      const coreHw = openT > 0.4 ? Math.max(3, Math.round(hw * 0.48)) : Math.max(1, Math.round(hw * 0.28));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(cx - coreHw, y, coreHw * 2 + 1, 1);
+    }
+
+    // 3. Rising white & black Fountain sparkles + ground fissure flare!
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(fx - 16, groundPy, 33, 2);
+    ctx.fillStyle = '#67E8F9';
+    ctx.fillRect(fx - 22, groundPy + 1, 45, 1);
+
+    for (let i = 0; i < 18; i++) {
+      const u = ((this.clock * 0.55 + i * 0.17) % 1);
+      const py = Math.round(groundPy * (1 - u));
+      const spread = 12 + u * 26;
+      const px = Math.round(fx + Math.sin(this.clock * 3.5 + i * 2.3) * spread);
+      ctx.fillStyle = i % 3 === 0 ? '#FFFFFF' : i % 3 === 1 ? '#67E8F9' : '#030308';
+      ctx.fillRect(px, py, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
     }
   }
 

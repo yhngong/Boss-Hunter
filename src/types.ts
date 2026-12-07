@@ -148,7 +148,8 @@ export type BossArchetype =
   | 'frostgiant'
   | 'colossus'
   | 'seraph'
-  | 'mimic';
+  | 'mimic'
+  | 'roaring_titan';
 
 export interface BiomeDef {
   id: string;
@@ -216,12 +217,27 @@ export interface MonsterInstance {
   squash: number;
   spawnAnim: number; // 0 -> 1 entrance pop
   armorStagesBroken: number; // 0..3 for 75%, 50%, 25% Boss Armor Break loot bursts!
+  isRoaringTitan?: boolean;
   isChampion?: boolean;
   burnTimer?: number;
   burnDps?: number;
   chillTimer?: number;
   wounds: WoundScar[];
   weakSpot: WeakSpot | null;
+}
+
+export interface GroundCrackState {
+  x: number;
+  y: number;
+  age: number;
+}
+
+export interface DarkFountainState {
+  active: boolean;
+  x: number;
+  y: number;
+  openTimer: number; // 0..1.2 dramatic white beam -> billowing fountain surge!
+  age: number;
 }
 
 export interface BossOrb {

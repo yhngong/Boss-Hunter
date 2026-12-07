@@ -870,6 +870,12 @@ const ARCHETYPE_NAMES: Record<
     epithets: ['Overflowing with Plunder!'],
     colors: [['#d97706', '#78350f', '#fde047']],
   },
+  roaring_titan: {
+    wardens: ['Titan Spawn'],
+    bosses: ['THE ROARING TITAN'],
+    epithets: ['Harbinger of the Dark Fountain'],
+    colors: [['#07070d', '#cbd5e1', '#ffffff']],
+  },
 };
 
 export function getBiomeForStage(stage: number): BiomeDef {

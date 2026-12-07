@@ -590,6 +590,80 @@ class SoundSynth {
     this.scheduleNoiseSlice(ctx, now, 0.11, 1600, 5600, 1400, 2.4, 0.24, true);
     this.scheduleSteelShimmer(ctx, now + 0.01, [1046.5, 1318.51, 1567.98, 2093, 2637.02], 0.075, 0.34);
   }
+
+  public playGroundCrack(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Tectonic stone floor fracture + deep hollow earth echo
+    this.scheduleImpactThud(ctx, now, 135, 24, 0.24, 0.42);
+    this.scheduleNoiseSlice(ctx, now, 0.14, 420, 1850, 260, 1.4, 0.34, true);
+    this.scheduleSteelShimmer(ctx, now + 0.03, [220, 311.13, 440], 0.12, 0.18);
+  }
+
+  public playDarkFountainOpen(): void {
+    const ctx = this.ensureContext();
+    const dest = this.out();
+    if (!ctx || !dest) return;
+    const now = ctx.currentTime;
+
+    // 1. Sharp Determination Dirk earth-stab impact
+    this.scheduleImpactThud(ctx, now, 210, 26, 0.28, 0.45);
+    this.scheduleNoiseSlice(ctx, now, 0.12, 1600, 5800, 620, 2.2, 0.32, true);
+
+    // 2. Deep surging Dark Fountain sub-bass roar (55Hz -> 82.4Hz)
+    for (const freq of [55, 82.41, 110]) {
+      const osc = ctx.createOscillator();
+      osc.type = freq === 55 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq * 0.96, now + 0.06);
+      osc.frequency.linearRampToValueAtTime(freq, now + 0.9);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(180, now + 0.06);
+      lp.frequency.exponentialRampToValueAtTime(920, now + 0.55);
+      lp.frequency.exponentialRampToValueAtTime(260, now + 1.35);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + 0.06);
+      g.gain.linearRampToValueAtTime(freq === 55 ? 0.22 : 0.14, now + 0.32);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 1.4);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(dest);
+      osc.start(now + 0.06);
+      osc.stop(now + 1.45);
+    }
+
+    // 3. Haunting Deltarune-style Fountain crystalline resonance chord
+    const fountainNotes = [220, 329.63, 493.88, 523.25, 659.25, 987.77, 1318.51];
+    fountainNotes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const t = now + 0.1 + idx * 0.065;
+      osc.frequency.setValueAtTime(f, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.85);
+      osc.connect(g);
+      g.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.88);
+    });
+  }
+
+  public playTitanSeal(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    this.scheduleImpactThud(ctx, now, 160, 32, 0.22, 0.36);
+    const sealNotes = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
+    this.scheduleSteelShimmer(ctx, now + 0.02, sealNotes, 0.09, 0.48);
+  }
 }
 
 export const sound = new SoundSynth();

@@ -1453,11 +1453,26 @@ function openStatsModal(section: 'milestones' | 'bestiary' = 'milestones'): void
       `;
     }).join('');
 
+    const titanKills = engine.state.bestiaryKills?.roaring_titan ?? 0;
+    const secretTitanHtml =
+      titanKills > 0
+        ? `
+        <div class="bestiary-card discovered">
+          <img class="bestiary-portrait" src="${getBestiaryPortraitDataUrl('roaring_titan', '#05050a', '#cbd5e1', '#ffffff')}" alt="" />
+          <div class="bestiary-meta">
+            <div class="bestiary-title">THE ROARING TITAN</div>
+            <div class="bestiary-sub">Dark Fountain / ${formatNumber(titanKills)} Banished</div>
+            <div class="bestiary-tier tier-3">SECRET ANOMALY</div>
+          </div>
+        </div>
+      `
+        : '';
+
     bodyHtml = `
       <div class="section-heading" style="margin-bottom:6px;">
         MONSTER BESTIARY (MASTERY BONUS: +${bestiaryBonusPct}% ALL DMG)
       </div>
-      <div class="bestiary-grid">${speciesHtml}</div>
+      <div class="bestiary-grid">${speciesHtml}${secretTitanHtml}</div>
 
       <div class="section-heading" style="margin:10px 0 6px;">COMBAT RECORDS</div>
       <div class="stats-grid">
@@ -1592,7 +1607,7 @@ function updateFastHud(): void {
   const stage = engine.state.stage;
   const biome = getBiomeForStage(stage);
 
-  biomeLabelEl.textContent = biome.name;
+  biomeLabelEl.textContent = engine.darkFountain.active ? 'THE ROARING' : biome.name;
   stageCurrEl.textContent = `STAGE ${stage}`;
 
   monsterNameEl.textContent = m.name;
@@ -1600,7 +1615,11 @@ function updateFastHud(): void {
 
   const waves = engine.getWavesPerStage();
   if (m.isBoss) {
-    waveBadgeEl.textContent = m.isMajorBoss ? 'WORLD BOSS' : 'BOSS';
+    waveBadgeEl.textContent = m.isRoaringTitan
+      ? 'DARK FOUNTAIN'
+      : m.isMajorBoss
+        ? 'WORLD BOSS'
+        : 'BOSS';
     waveBadgeEl.classList.add('boss-mode');
     hpBarOuterEl.classList.remove('hidden');
     hpBarOuterEl.classList.add('boss-hp');
@@ -1609,14 +1628,20 @@ function updateFastHud(): void {
     hpBarFillEl.style.width = `${hpPct}%`;
     hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
 
-    bossTimerWrapEl.classList.remove('hidden');
-    const ratio = Math.max(0, Math.min(1, engine.bossTimer / engine.bossTimerMax));
-    bossTimerFillEl.style.width = `${ratio * 100}%`;
-    bossTimerLabelEl.textContent = `${engine.bossTimer.toFixed(1)}S`;
+    if (m.isRoaringTitan) {
+      // You must kill the Deltarune Titan to seal the Dark Fountain!
+      bossTimerWrapEl.classList.add('hidden');
+      bossToggleBtn.classList.add('hidden');
+    } else {
+      bossTimerWrapEl.classList.remove('hidden');
+      const ratio = Math.max(0, Math.min(1, engine.bossTimer / engine.bossTimerMax));
+      bossTimerFillEl.style.width = `${ratio * 100}%`;
+      bossTimerLabelEl.textContent = `${engine.bossTimer.toFixed(1)}S`;
 
-    bossToggleBtn.classList.remove('hidden', 'state-danger');
-    bossToggleBtn.classList.add('state-muted');
-    bossToggleLabelEl.textContent = 'LEAVE BOSS';
+      bossToggleBtn.classList.remove('hidden', 'state-danger');
+      bossToggleBtn.classList.add('state-muted');
+      bossToggleLabelEl.textContent = 'LEAVE BOSS';
+    }
   } else {
     waveBadgeEl.textContent = m.isMimic
       ? 'MIMIC'

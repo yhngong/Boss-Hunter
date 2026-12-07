@@ -30,7 +30,9 @@ import {
   BuyMode,
   CoinDrop,
   CursorTrailPoint,
+  DarkFountainState,
   DyingMonsterGhost,
+  GroundCrackState,
   LightningBolt,
   MilestoneDef,
   MonsterInstance,
@@ -91,6 +93,14 @@ export class GameEngine {
   public bossOrbs: BossOrb[] = [];
   public skyMeteors: SkyCacheMeteor[] = [];
   public lightningBolts: LightningBolt[] = [];
+  public groundCrack: GroundCrackState | null = null;
+  public darkFountain: DarkFountainState = {
+    active: false,
+    x: 450,
+    y: 385,
+    openTimer: 0,
+    age: 0,
+  };
   private echoQueue: QueuedEchoSlash[] = [];
   public activeBoons: Record<ArenaBoonId, number> = {
     gold_frenzy: 0,
@@ -129,6 +139,7 @@ export class GameEngine {
   public swordSpinAngle = 0;
   public swordSpinDir = 1;
   private spinArmDelay = 0;
+  private zenithSpinArmedThisHold = false;
 
   // Timers & accumulators
   private dpsSlashAccum = 0;
@@ -280,6 +291,8 @@ export class GameEngine {
     this.skyMeteors = [];
     this.lightningBolts = [];
     this.echoQueue = [];
+    this.groundCrack = null;
+    this.darkFountain = { active: false, x: 450, y: 385, openTimer: 0, age: 0 };
     this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     this.spawnEncounter(false);
     this.markUiDirty();
@@ -794,6 +807,7 @@ export class GameEngine {
   }
 
   public challengeBoss(): void {
+    if (this.darkFountain.active) return;
     if (!this.state.farmingMode && this.isBossEncounter()) return;
     this.state.farmingMode = false;
     this.state.waveInStage = this.getWavesPerStage() + 1;
@@ -801,6 +815,7 @@ export class GameEngine {
   }
 
   public leaveBoss(): void {
+    if (this.darkFountain.active) return;
     if (!this.isBossEncounter()) return;
     this.state.farmingMode = true;
     this.state.waveInStage = this.getWavesPerStage();
@@ -815,6 +830,7 @@ export class GameEngine {
     this.isBladeHeld = true;
     this.holdSpecialConsumed = false;
     this.swordSpinActive = false;
+    this.zenithSpinArmedThisHold = false;
     const now = performance.now() / 1000;
     this.heldCurvePoints = [{ x, y, time: now }];
     this.spinTrackPoints = [{ x, y }];
@@ -843,6 +859,7 @@ export class GameEngine {
     }
     this.isBladeHeld = false;
     this.swordSpinActive = false;
+    this.zenithSpinArmedThisHold = false;
     this.heldCurvePoints = [];
     this.spinTrackPoints = [];
     this.curveChargeProgress = 0;
@@ -877,12 +894,38 @@ export class GameEngine {
     }
 
     if (this.holdSpecialConsumed) {
+      if (
+        this.zenithSpinArmedThisHold &&
+        this.state.equippedSwordId === 'zenith' &&
+        !this.darkFountain.active &&
+        y >= this.arena.groundY - 28 &&
+        x >= 36 &&
+        x <= this.arena.width - 36
+      ) {
+        this.zenithSpinArmedThisHold = false;
+        this.performZenithGroundSpinSlam(x);
+      }
       return;
     }
 
-    // If sword is already spinning from a held circle, check if mouse connects with any enemy, orb, or starfall!
+    // If sword is already spinning from a held circle, check if mouse slams Zenith into ground or hits enemy/orb/starfall!
     if (this.swordSpinActive) {
       if (this.spinArmDelay <= 0) {
+        if (this.tryStrikeCrackWithDirk([{ x, y }], 78)) {
+          this.swordSpinActive = false;
+          this.holdSpecialConsumed = true;
+          return;
+        }
+        if (
+          this.state.equippedSwordId === 'zenith' &&
+          !this.darkFountain.active &&
+          y >= this.arena.groundY - 26 &&
+          x >= 36 &&
+          x <= this.arena.width - 36
+        ) {
+          this.performZenithGroundSpinSlam(x);
+          return;
+        }
         this.tryParryOrbsAndSliceMeteors([{ x, y }], 54);
         const hitTarget = this.findClosestMonsterInReach(x, y, 44);
         if (hitTarget) {
@@ -965,6 +1008,7 @@ export class GameEngine {
         this.swordSpinActive = true;
         this.swordSpinDir = netTurn >= 0 ? 1 : -1;
         this.spinArmDelay = 0.09;
+        this.zenithSpinArmedThisHold = this.state.equippedSwordId === 'zenith';
         this.heldCurvePoints = [];
         this.curveChargeProgress = 0;
         sound.playSpinCharge();
@@ -973,6 +1017,184 @@ export class GameEngine {
     }
 
     return false;
+  }
+
+  private openZenithGroundCrack(rawX: number): void {
+    if (this.darkFountain.active) return;
+    const minCrackX = Math.max(90, Math.round(this.arena.width * 0.16));
+    const maxCrackX = Math.max(minCrackX + 20, Math.round(this.arena.width * 0.84));
+    const crackX = Math.max(minCrackX, Math.min(maxCrackX, Math.round(rawX)));
+
+    this.groundCrack = {
+      x: crackX,
+      y: this.arena.groundY,
+      age: 0,
+    };
+    sound.playGroundCrack();
+    this.shakeIntensity = Math.max(this.shakeIntensity, 16);
+    this.spawnDeathExplosion(crackX, this.arena.groundY, '#aef7cf', '#090910', 18);
+    this.showBanner(
+      'A SMALL CRACK OPENED...',
+      'Darkness hums beneath the fractured stone',
+      '#aef7cf',
+      2.0
+    );
+  }
+
+  private performZenithGroundSpinSlam(arenaX: number): void {
+    const skin = this.getEquippedSwordSkin();
+    const groundY = this.arena.groundY;
+    const hitX = Math.max(48, Math.min(this.arena.width - 48, arenaX));
+
+    this.swordSpinActive = false;
+    this.zenithSpinArmedThisHold = false;
+    this.holdSpecialConsumed = true;
+    this.heldCurvePoints = [];
+    this.spinTrackPoints = [];
+    this.curveChargeProgress = 0;
+
+    this.state.stats.totalSlashes += 1;
+    this.triggerCursorSwing(true, true);
+    sound.playSpinStrike();
+
+    for (let k = 0; k < 4; k++) {
+      this.slashArcs.push({
+        x: hitX,
+        y: groundY - 6,
+        angle: this.swordSpinAngle + (k * Math.PI) / 2,
+        length: this.arena.monsterRadius * 2.1,
+        thickness: 18,
+        color: skin.slashColor,
+        glow: skin.slashGlow,
+        isCrit: true,
+        isWeakSpot: false,
+        isSpirit: false,
+        isHeavenly: false,
+        life: 0,
+        maxLife: 0.26,
+      });
+    }
+
+    // Also cleave any monster near the ground slam!
+    const nearby = this.monsters.filter(
+      (m) => m.hp > 0 && Math.hypot(m.x - hitX, m.y - groundY) <= this.arena.monsterRadius * 1.5
+    );
+    for (const m of nearby) {
+      const dmg = Math.max(5, Math.round(this.getSlashDamage() * 10 * this.getComboMultiplier()));
+      this.applyDamageToMonster(dmg, m.x, m.y, true, false, this.swordSpinAngle, true, true, m);
+    }
+
+    this.openZenithGroundCrack(hitX);
+    this.markUiDirty();
+  }
+
+  private tryStrikeCrackWithDirk(
+    points: Array<{ x: number; y: number }>,
+    extraReach: number
+  ): boolean {
+    if (!this.groundCrack || this.darkFountain.active) return false;
+
+    let hitCrack = false;
+    for (const p of points) {
+      if (Math.hypot(p.x - this.groundCrack.x, p.y - this.groundCrack.y) <= extraReach) {
+        hitCrack = true;
+        break;
+      }
+    }
+    if (!hitCrack) return false;
+
+    if (this.state.equippedSwordId !== 'rusty_dirk') {
+      this.spawnHitParticles(this.groundCrack.x, this.groundCrack.y - 2, '#94a3b8', 5);
+      return false;
+    }
+
+    this.openDarkFountainAndSpawnTitan(this.groundCrack.x);
+    return true;
+  }
+
+  public openDarkFountainAndSpawnTitan(fountainX: number): void {
+    this.groundCrack = null;
+    this.bossOrbs = [];
+    this.bossTimer = 0;
+    this.bossOrbCooldown = 2.2;
+
+    this.darkFountain = {
+      active: true,
+      x: fountainX,
+      y: this.arena.groundY,
+      openTimer: 1.15,
+      age: 0,
+    };
+
+    sound.playDarkFountainOpen();
+    this.shakeIntensity = 24;
+    this.spawnDeathExplosion(fountainX, this.arena.groundY - 12, '#ffffff', '#38bdf8', 36);
+
+    // Titan HP scales directly with the stage you are currently on!
+    const stage = this.state.stage;
+    const baseHp = getMonsterBaseHp(stage);
+    const bossHpRed = Math.min(0.6, this.getArtifactEffect('bossHpReduction'));
+    const titanMaxHp = Math.max(
+      250,
+      Math.round(baseHp * 25 * (1 - bossHpRed * 0.5))
+    );
+    const titanGold = Math.max(
+      50,
+      Math.ceil(getMonsterBaseGold(baseHp, stage) * this.getGoldMultiplier() * 25)
+    );
+
+    const scale = 1.38;
+    const r = this.arena.monsterRadius * scale;
+    const spawnY = Math.max(175, this.arena.groundY - r * 1.15);
+
+    const titanUnit: MonsterInstance = {
+      name: 'THE ROARING TITAN',
+      epithet: `Stage ${stage} Dark Fountain Harbinger`,
+      archetype: 'roaring_titan',
+      x: fountainX,
+      y: spawnY,
+      vx: (Math.random() < 0.5 ? -1 : 1) * 145,
+      vy: -60,
+      inAir: true,
+      jumpCooldown: 0.85,
+      crouchTimer: 0,
+      usedMidAirHop: false,
+      hp: titanMaxHp,
+      maxHp: titanMaxHp,
+      goldReward: titanGold,
+      isBoss: true,
+      isMajorBoss: true,
+      isMimic: false,
+      isRoaringTitan: true,
+      primaryColor: '#05050a',
+      secondaryColor: '#cbd5e1',
+      eyeColor: '#ffffff',
+      auraColor: '#ffffff',
+      scale,
+      seed: stage * 131 + 7,
+      hitFlash: 0,
+      hurtTimer: 0,
+      stunTimer: 0,
+      recoilX: 0,
+      recoilY: 0,
+      squash: -0.08,
+      spawnAnim: 0,
+      armorStagesBroken: 0,
+      wounds: [],
+      weakSpot: null,
+    };
+
+    this.monsters = [titanUnit];
+    this.fallbackMonster = titanUnit;
+    this.weakSpotCooldown = 0.8;
+
+    this.showBanner(
+      'DARK FOUNTAIN OPENED',
+      'THE ROARING TITAN EMERGES',
+      '#ffffff',
+      2.8
+    );
+    this.markUiDirty();
   }
 
   private shatterSkyMeteor(meteor: SkyCacheMeteor): void {
@@ -1443,6 +1665,15 @@ export class GameEngine {
       );
     }
 
+    if (
+      this.state.equippedSwordId === 'zenith' &&
+      !this.darkFountain.active &&
+      (arenaY >= this.arena.groundY - 68 ||
+        target.y >= this.arena.groundY - this.arena.monsterRadius * target.scale)
+    ) {
+      this.openZenithGroundCrack(arenaX);
+    }
+
     this.markUiDirty();
   }
 
@@ -1590,6 +1821,12 @@ export class GameEngine {
       }
     }
 
+    if (this.tryStrikeCrackWithDirk(curvePts, 84)) {
+      this.state.stats.totalSlashes += 1;
+      this.markUiDirty();
+      return;
+    }
+
     const aerialHit = this.tryParryOrbsAndSliceMeteors(curvePts, 66);
 
     if (hitEntries.length === 0) {
@@ -1719,6 +1956,29 @@ export class GameEngine {
         : this.swingDir > 0
           ? -Math.PI * 0.23 + (Math.random() - 0.5) * 0.2
           : -Math.PI * 0.77 + (Math.random() - 0.5) * 0.2;
+
+    // Strike Zenith ground crack with Hunter's Iron Dirk -> Opens Dark Fountain!
+    if (this.tryStrikeCrackWithDirk([{ x: arenaX, y: arenaY }], 78)) {
+      this.state.stats.totalSlashes += 1;
+      this.triggerCursorSwing(true, true);
+      this.slashArcs.push({
+        x: arenaX,
+        y: arenaY,
+        angle: -Math.PI * 0.5,
+        length: 190,
+        thickness: 15,
+        color: '#ffffff',
+        glow: '#38bdf8',
+        isCrit: true,
+        isWeakSpot: false,
+        isSpirit: false,
+        isHeavenly: true,
+        life: 0,
+        maxLife: 0.28,
+      });
+      this.markUiDirty();
+      return;
+    }
 
     // Deflect Boss Orbs or shatter Falling Star Caches in midair!
     const aerialHit = this.tryParryOrbsAndSliceMeteors([{ x: arenaX, y: arenaY }], 56);
@@ -2081,8 +2341,33 @@ export class GameEngine {
     );
 
     // Generous shower of bouncing gold coins & cyan gems!
-    const coinCount = slain.isBoss ? 18 : slain.isMimic ? 9 : 4;
+    const coinCount = slain.isRoaringTitan ? 24 : slain.isBoss ? 18 : slain.isMimic ? 9 : 4;
     this.spawnCoins(killX, killY, slain.goldReward, coinCount);
+
+    // Defeating the Deltarune Roaring Titan seals the Dark Fountain and drops massive Boss Relics!
+    if (slain.isRoaringTitan) {
+      this.darkFountain.active = false;
+      this.darkFountain.openTimer = 0;
+      this.groundCrack = null;
+      const titanRelics = Math.max(
+        5,
+        Math.ceil((5 + this.state.stage * 0.6) * (1 + this.getArtifactEffect('relicBonus')))
+      );
+      this.state.relics += titanRelics;
+      this.state.totalRelicsEarned += titanRelics;
+      sound.playTitanSeal();
+      this.checkMilestones(false);
+      this.spawnEncounter(false);
+      this.showBanner(
+        'DARK FOUNTAIN SEALED',
+        `The Roaring Titan Fell! +${formatNumber(titanRelics)} Boss Relics`,
+        '#aef7cf',
+        2.8
+      );
+      this.saveState();
+      this.markUiDirty();
+      return;
+    }
 
     // World Bosses (every 5 stages) also drop instant Boss Relics!
     if (slain.isBoss && this.state.stage % 5 === 0) {
@@ -2524,6 +2809,9 @@ export class GameEngine {
 
   public devSetStage(targetStage: number, spawnBossImmediately = false): void {
     const cleanStage = Math.max(1, Math.min(99999, Math.floor(targetStage || 1)));
+    this.darkFountain.active = false;
+    this.darkFountain.openTimer = 0;
+    this.groundCrack = null;
     this.state.stage = cleanStage;
     if (cleanStage > this.state.highestStage) {
       this.state.highestStage = cleanStage;
@@ -2700,6 +2988,8 @@ export class GameEngine {
     this.skyMeteors = [];
     this.lightningBolts = [];
     this.echoQueue = [];
+    this.groundCrack = null;
+    this.darkFountain = { active: false, x: 450, y: 385, openTimer: 0, age: 0 };
     this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     sound.playPrestige();
     this.spawnEncounter(false);
@@ -2772,9 +3062,11 @@ export class GameEngine {
     const restY = this.arena.groundY - r * 0.75;
     const minX = Math.max(54, r * 0.92);
     const maxX = Math.max(minX + 40, this.arena.width - Math.max(54, r * 0.92));
-    const ceilingY = m.isBoss
-      ? Math.max(145, this.arena.height * 0.25 + r * 0.35)
-      : Math.max(118, this.arena.height * 0.17 + r * 0.35);
+    const ceilingY = m.isRoaringTitan
+      ? Math.max(215, this.arena.height * 0.31 + r * 0.32)
+      : m.isBoss
+        ? Math.max(145, this.arena.height * 0.25 + r * 0.35)
+        : Math.max(118, this.arena.height * 0.17 + r * 0.35);
 
     // Stunned airborne enemies fall straight down, and stun ends the instant they touch the ground!
     if (m.stunTimer > 0) {
@@ -2827,33 +3119,32 @@ export class GameEngine {
 
     const lowHpEnrage = m.isBoss && m.hp < m.maxHp * 0.5 ? 1.35 : 1.0;
 
-    // Dragons (wyvern) genuinely FLY across the sky — soaring, swooping, and banking without perching on the floor!
-    if (m.archetype === 'wyvern') {
-      const skyLowY = Math.max(ceilingY + 42, restY - (m.isBoss ? 58 : 78));
+    // Dragons (wyvern) & the Deltarune Roaring Titan genuinely FLY / LEVITATE across the sky without perching on the floor!
+    if (m.archetype === 'wyvern' || m.archetype === 'roaring_titan') {
+      const isTitan = m.archetype === 'roaring_titan';
+      const skyLowY = Math.max(ceilingY + 42, restY - (isTitan ? 44 : m.isBoss ? 58 : 78));
       const skyMidY = (ceilingY + skyLowY) * 0.5;
 
-      // If just knocked onto the ground by a Spin Slash, immediately beat wings and take off back into the sky!
+      // If just knocked onto the ground by a Spin Slash, immediately rise back into the sky!
       if (!m.inAir || m.y > skyLowY + 18) {
         m.inAir = true;
         m.crouchTimer = 0;
         const launchDir =
           Math.abs(m.vx) > 30 ? Math.sign(m.vx) : Math.random() < 0.5 ? 1 : -1;
-        m.vx = launchDir * (175 + Math.random() * 95) * lowHpEnrage;
-        m.vy = Math.min(m.vy, -320);
-        m.squash = -0.1;
+        m.vx = launchDir * (isTitan ? 120 + Math.random() * 65 : 175 + Math.random() * 95) * lowHpEnrage;
+        m.vy = Math.min(m.vy, isTitan ? -240 : -320);
+        m.squash = -0.08;
       }
 
-      // Ensure active horizontal flight speed
-      const minCruise = 135 * lowHpEnrage;
+      const minCruise = (isTitan ? 95 : 135) * lowHpEnrage;
       if (Math.abs(m.vx) < minCruise) {
         const dir = m.vx === 0 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(m.vx);
-        m.vx = dir * (165 + Math.random() * 85) * lowHpEnrage;
+        m.vx = dir * (isTitan ? 115 + Math.random() * 65 : 165 + Math.random() * 85) * lowHpEnrage;
       }
 
-      // Periodic aerial swoops, climbs, and playful banking turns!
       m.jumpCooldown -= dt;
       if (m.jumpCooldown <= 0) {
-        m.jumpCooldown = (0.55 + Math.random() * 0.65) / lowHpEnrage;
+        m.jumpCooldown = ((isTitan ? 0.85 : 0.55) + Math.random() * 0.65) / lowHpEnrage;
         const centerBias = (this.arena.width * 0.5 - m.x) / Math.max(1, this.arena.width * 0.5);
         const turnChance = 0.28 + Math.abs(centerBias) * 0.35;
         const dir =
@@ -2862,20 +3153,18 @@ export class GameEngine {
               ? 1
               : -1
             : Math.sign(m.vx) || 1;
-        m.vx = dir * (165 + Math.random() * 125) * lowHpEnrage;
+        m.vx = dir * (isTitan ? 115 + Math.random() * 85 : 165 + Math.random() * 125) * lowHpEnrage;
 
-        // Swoop down if currently high, or flap powerfully upward if currently low!
         const altitudeRatio = (m.y - ceilingY) / Math.max(1, skyLowY - ceilingY);
         const climbBias = altitudeRatio > 0.58 ? -1 : altitudeRatio < 0.32 ? 1 : Math.random() < 0.55 ? -1 : 1;
-        m.vy = climbBias * (125 + Math.random() * 135) * lowHpEnrage;
+        m.vy = climbBias * (isTitan ? 90 + Math.random() * 95 : 125 + Math.random() * 135) * lowHpEnrage;
         if (climbBias < 0) {
-          m.squash = -0.09;
+          m.squash = -0.07;
         }
       }
 
-      // Buoyant wing-lift keeps dragons smoothly undulating inside the sky band!
       const pullToSkyBand = (skyMidY - m.y) * 2.4;
-      const wingWave = Math.sin(performance.now() * 0.007 + m.seed) * 190;
+      const wingWave = Math.sin(performance.now() * (isTitan ? 0.0045 : 0.007) + m.seed) * (isTitan ? 135 : 190);
       m.vy += (pullToSkyBand + wingWave) * dt;
       m.vy *= Math.pow(0.45, dt);
 
@@ -3042,12 +3331,32 @@ export class GameEngine {
       this.swordSpinAngle += rawDt * 34 * this.swordSpinDir;
       this.spinArmDelay = Math.max(0, this.spinArmDelay - rawDt);
       if (this.spinArmDelay <= 0) {
-        this.tryParryOrbsAndSliceMeteors([{ x: this.cursorX, y: this.cursorY }], 54);
-        const hitTarget = this.findClosestMonsterInReach(this.cursorX, this.cursorY, 44);
-        if (hitTarget) {
-          this.performSpinningSwordStrike(this.cursorX, this.cursorY, hitTarget);
+        if (this.tryStrikeCrackWithDirk([{ x: this.cursorX, y: this.cursorY }], 78)) {
+          this.swordSpinActive = false;
+          this.holdSpecialConsumed = true;
+        } else if (
+          this.state.equippedSwordId === 'zenith' &&
+          !this.darkFountain.active &&
+          this.cursorY >= this.arena.groundY - 26 &&
+          this.cursorX >= 36 &&
+          this.cursorX <= this.arena.width - 36
+        ) {
+          this.performZenithGroundSpinSlam(this.cursorX);
+        } else {
+          this.tryParryOrbsAndSliceMeteors([{ x: this.cursorX, y: this.cursorY }], 54);
+          const hitTarget = this.findClosestMonsterInReach(this.cursorX, this.cursorY, 44);
+          if (hitTarget) {
+            this.performSpinningSwordStrike(this.cursorX, this.cursorY, hitTarget);
+          }
         }
       }
+    }
+    if (this.groundCrack) {
+      this.groundCrack.age += rawDt;
+    }
+    if (this.darkFountain.active) {
+      this.darkFountain.age += rawDt;
+      this.darkFountain.openTimer = Math.max(0, this.darkFountain.openTimer - rawDt);
     }
     if (this.swingProgress < 1) {
       const swingDuration = this.swingIsFinisher ? 0.15 : 0.1;
@@ -3314,11 +3623,17 @@ export class GameEngine {
     }
 
     // 9. Deflectable Boss Orbs (Sword Parry) & Falling Star Caches!
-    if (this.monsters.length > 0 && this.monsters[0].isBoss && this.bossTimer > 1.5) {
+    if (
+      this.monsters.length > 0 &&
+      this.monsters[0].isBoss &&
+      (this.bossTimer > 1.5 || this.monsters[0].isRoaringTitan)
+    ) {
       this.bossOrbCooldown -= clampedDt;
       if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 2) {
         const boss = this.monsters[0];
-        this.bossOrbCooldown = 2.6 + Math.random() * 1.25;
+        this.bossOrbCooldown = boss.isRoaringTitan
+          ? 2.1 + Math.random() * 1.0
+          : 2.6 + Math.random() * 1.25;
         const aimRight = boss.x < this.arena.width * 0.5;
         const targetX = aimRight
           ? this.arena.width * (0.68 + Math.random() * 0.2)
@@ -3334,8 +3649,8 @@ export class GameEngine {
           vx: (dx / dist) * speed,
           vy: (dy / dist) * speed,
           radius: 17,
-          color: boss.eyeColor || '#f43f5e',
-          coreColor: '#ffffff',
+          color: boss.isRoaringTitan ? '#94a3b8' : boss.eyeColor || '#f43f5e',
+          coreColor: boss.isRoaringTitan ? '#05050a' : '#ffffff',
           parried: false,
           age: 0,
         });

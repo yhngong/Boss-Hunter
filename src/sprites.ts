@@ -1772,14 +1772,76 @@ function buildMonsterPixelGrid(
       drawPixelEyes(front, cx, 17 - open, 5, eyeColor, isHurt);
       break;
     }
+
+    case 'roaring_titan': {
+      // Deltarune Titan: 6 sweeping stark black-and-white eldritch wings, twin Roaring horns,
+      // monolithic pitch-black shadow torso with white chiaroscuro rim, and blazing 4-pointed SAVE-Star face!
+      const wingLift = frame === 1 ? -2 : 1;
+
+      for (const side of [-1, 1]) {
+        // Upper sweeping archangel/eldritch wings + hanging feather primaries
+        back.drawLine(cx + side * 6, 18, cx + side * 21, 7 + wingLift, '#FFFFFF', 3);
+        back.drawLine(cx + side * 7, 19, cx + side * 20, 9 + wingLift, '#090910', 2);
+        for (let f = 0; f < 3; f++) {
+          const fx = cx + side * (13 + f * 4);
+          const fy = 11 + f * -1 + wingLift;
+          back.fillRect(fx, fy, 2, 6 - f, f % 2 === 0 ? '#FFFFFF' : '#94A3B8');
+        }
+
+        // Middle broad monochrome wings
+        back.drawLine(cx + side * 7, 24, cx + side * 22, 21 - wingLift, '#FFFFFF', 3);
+        back.drawLine(cx + side * 8, 25, cx + side * 20, 23 - wingLift, '#090910', 2);
+
+        // Lower draped shadow-wings
+        back.drawLine(cx + side * 6, 29, cx + side * 18, 37 + wingLift, '#CBD5E1', 3);
+        back.drawLine(cx + side * 6, 30, cx + side * 16, 37 + wingLift, '#090910', 2);
+      }
+      back.applyOutline();
+
+      // Monolithic pitch-black shoulders, torso & tapered Roaring darkness spire
+      body.fillEllipse(cx, 25 + bob, 11, 12, '#05050A', '#0B0D17');
+      body.fillEllipse(cx, 15 + bob, 8.5, 8.5, '#05050A', '#05050A');
+      // Tapered lower darkness pillar + flaking Titan Spawn motes
+      for (let ty = 34; ty <= 44; ty++) {
+        const halfW = Math.max(1, Math.round(((45 - ty) / 11) * 7));
+        body.fillRect(cx - halfW, ty + bob, halfW * 2 + 1, 1, '#05050A');
+      }
+
+      // Stark white chiaroscuro silhouette rim on head, horns & shoulders!
+      for (const side of [-1, 1]) {
+        // Curved twin Roaring horns
+        body.drawLine(cx + side * 6, 10 + bob, cx + side * 9, 3 + bob, '#FFFFFF', 2);
+        body.set(cx + side * 10, 2 + bob, '#FFFFFF');
+        // Shoulder white rim-light
+        body.drawLine(cx + side * 8, 17 + bob, cx + side * 11, 24 + bob, '#FFFFFF', 1);
+        body.drawLine(cx + side * 11, 24 + bob, cx + side * 7, 35 + bob, '#CBD5E1', 1);
+      }
+      body.applyOutline();
+
+      // Iconic 4-Pointed White SAVE-Star blazing in the center of the Titan's pitch-black face!
+      const sy = 16 + bob;
+      // Outer cyan-silver star aura pixels
+      front.fillRect(cx - 2, sy - 2, 5, 5, '#94A3B8');
+      // Long 4-pointed star beams (vertical & horizontal)
+      front.fillRect(cx, sy - 8, 1, 17, '#FFFFFF');
+      front.fillRect(cx - 8, sy, 17, 1, '#FFFFFF');
+      front.fillRect(cx - 1, sy - 4, 3, 9, '#FFFFFF');
+      front.fillRect(cx - 4, sy - 1, 9, 3, '#FFFFFF');
+      if (isHurt) {
+        // Star splits open briefly into an abyssal hollow eye when slashed!
+        front.fillRect(cx - 1, sy - 1, 3, 3, '#05050A');
+        front.set(cx, sy, '#38BDF8');
+      }
+      break;
+    }
   }
 
   base.mergeFrom(back);
   base.mergeFrom(body);
   base.mergeFrom(front);
 
-  // Pixel Boss Crown Topper!
-  if (isBoss) {
+  // Pixel Boss Crown Topper (skip on the stark monochrome Deltarune Titan)!
+  if (isBoss && archetype !== 'roaring_titan') {
     const crown = new PixelGridBuffer(48, 48);
     const crownCol = isMajorBoss ? '#FF3366' : '#FFE44D';
     const crownDark = isMajorBoss ? '#9E0018' : '#EA7E00';

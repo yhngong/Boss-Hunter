@@ -599,6 +599,34 @@ class SoundSynth {
     this.scheduleSteelShimmer(ctx, now + 0.01, [1046.5, 1318.51, 1567.98, 2093, 2637.02], 0.075, 0.34);
   }
 
+  private lastZenithWaveTime = 0;
+
+  public playZenithBoomerangLaunch(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastZenithWaveTime < 0.045) return;
+    this.lastZenithWaveTime = now;
+
+    this.scheduleNoiseSlice(ctx, now, 0.075, 1900, 6400, 1450, 2.2, 0.14, true);
+    this.scheduleSteelShimmer(ctx, now + 0.006, [1174.66, 1760, 2349.32], 0.032, 0.09);
+  }
+
+  public playZenithBoomerangHit(isReturnHit: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    this.scheduleImpactThud(ctx, now, isReturnHit ? 195 : 165, 38, 0.065, 0.18);
+    this.scheduleSteelShimmer(
+      ctx,
+      now,
+      isReturnHit ? [1567.98, 2349.32] : [1318.51, 1975.53],
+      0.024,
+      0.075
+    );
+  }
+
   public playGroundCrack(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

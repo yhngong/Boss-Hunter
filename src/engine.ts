@@ -45,7 +45,18 @@ import {
   SlashArc,
   SpiritBladeDef,
   SwordSkinDef,
+  ZenithBoomerangWave,
 } from './types';
+
+const ZENITH_RAINBOW_PALETTE = [
+  '#FF3366',
+  '#FF8C1A',
+  '#FFE44D',
+  '#36F59B',
+  '#22D3EE',
+  '#818CF8',
+  '#E879F9',
+] as const;
 
 const SAVE_KEY = 'boss_hunter_save_v1';
 
@@ -91,6 +102,7 @@ export class GameEngine {
   public particles: Particle[] = [];
   public ambientParticles: Particle[] = [];
   public bossOrbs: BossOrb[] = [];
+  public zenithWaves: ZenithBoomerangWave[] = [];
   public skyMeteors: SkyCacheMeteor[] = [];
   public lightningBolts: LightningBolt[] = [];
   public groundCrack: GroundCrackState | null = null;
@@ -288,6 +300,7 @@ export class GameEngine {
     this.particles = [];
     this.dyingGhosts = [];
     this.bossOrbs = [];
+    this.zenithWaves = [];
     this.skyMeteors = [];
     this.lightningBolts = [];
     this.echoQueue = [];
@@ -1131,7 +1144,7 @@ export class GameEngine {
     this.groundCrack = null;
     this.bossOrbs = [];
     this.bossTimer = 0;
-    this.bossOrbCooldown = 3.1;
+    this.bossOrbCooldown = 0.25;
 
     const centeredFountainX = Math.max(
       Math.round(this.arena.width * 0.34),
@@ -1164,7 +1177,7 @@ export class GameEngine {
       Math.ceil(getMonsterBaseGold(baseHp, stage) * this.getGoldMultiplier() * 25)
     );
 
-    const scale = 2.55;
+    const scale = 1.55;
     const spawnY = Math.max(150, this.arena.groundY - 175);
 
     const titanUnit: MonsterInstance = {
@@ -2012,6 +2025,30 @@ export class GameEngine {
     // Check if your mouse sword swing connects with any live jumping monster!
     const primaryTarget = this.findClosestMonsterInReach(arenaX, arenaY, 46);
     if (!primaryTarget) {
+      if (this.state.equippedSwordId === 'zenith') {
+        this.state.stats.totalSlashes += 1;
+        this.triggerCursorSwing(true, false);
+        sound.playSlash(false, false, false);
+        this.slashArcs.push({
+          x: arenaX,
+          y: arenaY,
+          angle: baseAngle,
+          length: 155,
+          thickness: 11,
+          color: skin.slashColor,
+          glow: skin.slashGlow,
+          isCrit: false,
+          isWeakSpot: false,
+          isSpirit: false,
+          isHeavenly: false,
+          life: 0,
+          maxLife: 0.21,
+        });
+        this.launchZenithBoomerangShockwave(arenaX, arenaY, baseAngle, damageScale);
+        this.checkMilestones(false);
+        this.markUiDirty();
+        return;
+      }
       if (aerialHit) {
         this.state.stats.totalSlashes += 1;
         this.triggerCursorSwing(true, false);
@@ -2056,6 +2093,7 @@ export class GameEngine {
     }
 
     // Also cleave any overlapping little bosses right inside your blade swing!
+    const preSlashLiveMonsters = this.monsters.filter((m) => m.hp > 0);
     const hitMonsters = this.monsters.filter((m) => {
       if (m.hp <= 0) return false;
       if (m === primaryTarget) return true;
@@ -2215,6 +2253,17 @@ export class GameEngine {
       );
     }
 
+    if (this.state.equippedSwordId === 'zenith') {
+      const survivingFromWave = preSlashLiveMonsters.filter((m) => m.hp > 0);
+      this.launchZenithBoomerangShockwave(
+        arenaX,
+        arenaY,
+        baseAngle,
+        damageScale,
+        survivingFromWave.length > 0 ? survivingFromWave : undefined
+      );
+    }
+
     this.maybeQueueEchoSlash({
       x: arenaX,
       y: arenaY,
@@ -2224,6 +2273,289 @@ export class GameEngine {
     });
 
     this.markUiDirty();
+  }
+
+  private launchZenithBoomerangShockwave(
+    originX: number,
+    originY: number,
+    fallbackAngle: number,
+    damageScale = 1,
+    candidateTargets?: MonsterInstance[]
+  ): void {
+    const pool = (candidateTargets ?? this.monsters).filter((m) => m && m.hp > 0);
+    const sorted = [...pool].sort(
+      (a, b) => Math.hypot(a.x - originX, a.y - originY) - Math.hypot(b.x - originX, b.y - originY)
+    );
+
+    let startX = originX;
+    let startY = originY;
+    let dirX = Math.cos(fallbackAngle);
+    let dirY = Math.sin(fallbackAngle);
+    let distToAim = 220;
+    let targetMonster: MonsterInstance | null = sorted[0] ?? null;
+
+    if (sorted.length > 0) {
+      const nearest = sorted[0];
+      const nearDx = nearest.x - originX;
+      const nearDy = nearest.y - originY;
+      const nearDist = Math.hypot(nearDx, nearDy);
+
+      // If slashing right on top of the nearest enemy while other enemies exist, aim through it toward the pack!
+      const aimEnemy = nearDist < 52 && sorted.length >= 2 ? sorted[1] : nearest;
+      targetMonster = aimEnemy;
+      const adx = aimEnemy.x - originX;
+      const ady = aimEnemy.y - originY;
+      const adist = Math.hypot(adx, ady);
+
+      if (adist >= 14) {
+        dirX = adx / adist;
+        dirY = ady / adist;
+        distToAim = adist;
+      } else {
+        dirX = Math.cos(fallbackAngle);
+        dirY = Math.sin(fallbackAngle);
+        distToAim = 95;
+      }
+
+      // If starting right inside an enemy, step the launch point slightly back so outbound cleanly slices through!
+      if (nearDist < 42) {
+        startX = Math.max(24, Math.min(this.arena.width - 24, originX - dirX * 36));
+        startY = Math.max(44, Math.min(this.arena.groundY - 12, originY - dirY * 36));
+        distToAim += 36;
+      }
+    }
+
+    const apexDist = Math.max(195, Math.min(660, distToAim + 135));
+    const apexX = Math.max(28, Math.min(this.arena.width - 28, startX + dirX * apexDist));
+    const apexY = Math.max(46, Math.min(this.arena.groundY - 14, startY + dirY * apexDist));
+    const perpX = -dirY;
+    const perpY = dirX;
+
+    // 50% of regular slash damage per hit (can pierce all enemies & hit each enemy up to twice!)
+    const baseHalfSlashDamage = Math.max(
+      1,
+      Math.round(this.getSlashDamage() * damageScale * this.getComboMultiplier() * 0.5)
+    );
+
+    if (this.zenithWaves.length >= 18) {
+      this.zenithWaves.shift();
+    }
+
+    const hueOffset = (this.state.stats.totalSlashes * 2) % ZENITH_RAINBOW_PALETTE.length;
+    sound.playZenithBoomerangLaunch();
+
+    this.zenithWaves.push({
+      x: startX,
+      y: startY,
+      startX,
+      startY,
+      apexX,
+      apexY,
+      perpX,
+      perpY,
+      curveDir: this.swingDir >= 0 ? 1 : -1,
+      spinAngle: Math.atan2(dirY, dirX),
+      headingAngle: Math.atan2(dirY, dirX),
+      radius: 34,
+      baseHalfSlashDamage,
+      age: 0,
+      duration: 0.72,
+      hueOffset,
+      targetMonster,
+      trail: [],
+      hitMap: new Map(),
+    });
+  }
+
+  private distancePointToSegment(
+    px: number,
+    py: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number
+  ): number {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq <= 0.0001) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+    return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+  }
+
+  private updateZenithBoomerangWaves(dt: number): void {
+    for (let i = this.zenithWaves.length - 1; i >= 0; i--) {
+      const wave = this.zenithWaves[i];
+      if (!wave) continue;
+      const prevX = wave.x;
+      const prevY = wave.y;
+      wave.age += dt;
+      const u = wave.age / wave.duration;
+      if (u >= 1) {
+        this.zenithWaves.splice(i, 1);
+        continue;
+      }
+
+      let nextX: number;
+      let nextY: number;
+
+      if (u < 0.5) {
+        // Outbound piercing arc toward & past target enemies!
+        const s = u / 0.5;
+        const t = Math.sin(s * Math.PI * 0.5);
+        let cx = (wave.startX + wave.apexX) * 0.5 + wave.perpX * 36 * wave.curveDir;
+        let cy = (wave.startY + wave.apexY) * 0.5 + wave.perpY * 36 * wave.curveDir;
+        if (wave.targetMonster && wave.targetMonster.hp > 0) {
+          const tx = wave.targetMonster.x + wave.perpX * 20 * wave.curveDir;
+          const ty = wave.targetMonster.y + wave.perpY * 20 * wave.curveDir;
+          cx = cx * 0.45 + tx * 0.55;
+          cy = cy * 0.45 + ty * 0.55;
+        }
+        const inv = 1 - t;
+        nextX = inv * inv * wave.startX + 2 * inv * t * cx + t * t * wave.apexX;
+        nextY = inv * inv * wave.startY + 2 * inv * t * cy + t * t * wave.apexY;
+      } else {
+        // Boomerang return loop curving back through live enemies toward your blade!
+        const s = (u - 0.5) / 0.5;
+        const t = 1 - Math.cos(s * Math.PI * 0.5);
+        const endX =
+          this.cursorVisible && this.cursorX <= this.arena.width
+            ? Math.max(24, Math.min(this.arena.width - 24, this.cursorX * 0.65 + wave.startX * 0.35))
+            : wave.startX;
+        const endY =
+          this.cursorVisible && this.cursorX <= this.arena.width
+            ? Math.max(44, Math.min(this.arena.groundY - 12, this.cursorY * 0.65 + wave.startY * 0.35))
+            : wave.startY;
+
+        const retEnemy =
+          wave.targetMonster && wave.targetMonster.hp > 0
+            ? wave.targetMonster
+            : this.monsters.find((m) => m.hp > 0) ?? null;
+
+        let rcx: number;
+        let rcy: number;
+        if (retEnemy) {
+          // Quadratic Bezier control point chosen so B(0.5) passes right through retEnemy on the opposite curve side!
+          const passX = retEnemy.x - wave.perpX * 16 * wave.curveDir;
+          const passY = retEnemy.y - wave.perpY * 16 * wave.curveDir;
+          rcx = 2 * passX - 0.5 * (wave.apexX + endX);
+          rcy = 2 * passY - 0.5 * (wave.apexY + endY);
+        } else {
+          rcx = (wave.apexX + endX) * 0.5 - wave.perpX * 42 * wave.curveDir;
+          rcy = (wave.apexY + endY) * 0.5 - wave.perpY * 42 * wave.curveDir;
+        }
+
+        const inv = 1 - t;
+        nextX = inv * inv * wave.apexX + 2 * inv * t * rcx + t * t * endX;
+        nextY = inv * inv * wave.apexY + 2 * inv * t * rcy + t * t * endY;
+      }
+
+      const moveDx = nextX - prevX;
+      const moveDy = nextY - prevY;
+      if (Math.hypot(moveDx, moveDy) > 0.5) {
+        wave.headingAngle = Math.atan2(moveDy, moveDx);
+      }
+      wave.x = nextX;
+      wave.y = nextY;
+      wave.spinAngle += dt * 24 * wave.curveDir;
+
+      const palIdx =
+        (wave.hueOffset + Math.floor(wave.age * 28)) % ZENITH_RAINBOW_PALETTE.length;
+      const curCol = ZENITH_RAINBOW_PALETTE[palIdx];
+      wave.trail.push({ x: wave.x, y: wave.y, color: curCol });
+      if (wave.trail.length > 10) {
+        wave.trail.shift();
+      }
+
+      // Boomerang shockwaves also parry enemy dark projectiles / orbs & slice sky caches in flight!
+      this.tryParryOrbsAndSliceMeteors(
+        [
+          { x: prevX, y: prevY },
+          { x: wave.x, y: wave.y },
+        ],
+        wave.radius + 12
+      );
+
+      // Pierce ALL live monsters along the swept path; hit each enemy up to TWICE (once outbound, once return)!
+      const isReturnPass = u >= 0.5;
+      const liveSnapshot = [...this.monsters];
+      for (const m of liveSnapshot) {
+        if (!m || m.hp <= 0) continue;
+        const bodyReach =
+          this.arena.monsterRadius * m.scale * (m.isRoaringTitan ? 1.15 : 0.92) + wave.radius;
+        const segDist = this.distancePointToSegment(m.x, m.y, prevX, prevY, wave.x, wave.y);
+        if (segDist > bodyReach) continue;
+
+        const rec = wave.hitMap.get(m) ?? {
+          outboundHit: false,
+          returnHit: false,
+          lastHitAge: -1,
+        };
+
+        if (!isReturnPass) {
+          if (rec.outboundHit) continue;
+          rec.outboundHit = true;
+          rec.lastHitAge = wave.age;
+          wave.hitMap.set(m, rec);
+        } else {
+          if (rec.returnHit || wave.age - rec.lastHitAge < 0.11) continue;
+          rec.returnHit = true;
+          rec.lastHitAge = wave.age;
+          wave.hitMap.set(m, rec);
+        }
+
+        const isCrit = Math.random() < this.getCritChance();
+        if (isCrit) {
+          this.state.stats.totalCrits += 1;
+        }
+        const shockDmg = Math.max(
+          1,
+          Math.round(wave.baseHalfSlashDamage * (isCrit ? this.getCritMultiplier() : 1))
+        );
+
+        const woundCol =
+          ZENITH_RAINBOW_PALETTE[
+            (palIdx + (isReturnPass ? 3 : 0)) % ZENITH_RAINBOW_PALETTE.length
+          ];
+        m.wounds.push({
+          offsetX: Math.max(
+            -0.65,
+            Math.min(0.65, (wave.x - m.x) / Math.max(1, this.arena.monsterRadius * m.scale))
+          ),
+          offsetY: Math.max(
+            -0.65,
+            Math.min(0.45, (wave.y - m.y) / Math.max(1, this.arena.monsterRadius * m.scale))
+          ),
+          angle: wave.headingAngle,
+          length: 44 * m.scale,
+          color: woundCol,
+          life: 0,
+          maxLife: 0.2,
+        });
+        if (m.wounds.length > 8) {
+          m.wounds.shift();
+        }
+
+        sound.playZenithBoomerangHit(isReturnPass);
+        this.spawnHitParticles(
+          (wave.x + m.x) * 0.5,
+          (wave.y + m.y) * 0.5,
+          woundCol,
+          isCrit ? 10 : 7
+        );
+        this.applyDamageToMonster(
+          shockDmg,
+          wave.x,
+          wave.y,
+          isCrit,
+          false,
+          wave.headingAngle,
+          true,
+          false,
+          m
+        );
+      }
+    }
   }
 
   private applyDamageToMonster(
@@ -2316,6 +2648,67 @@ export class GameEngine {
     }
   }
 
+  private spawnTitanDarkProjectileVolley(
+    boss: MonsterInstance,
+    count: number,
+    radialBurst = false
+  ): void {
+    const maxOrbs = 26;
+    const starY = Math.max(115, this.arena.groundY - 245);
+    const shoulderY = Math.max(150, this.arena.groundY - 108);
+    const shoulderSpan = Math.min(148, this.arena.width * 0.16);
+    const origins = [
+      { x: boss.x, y: starY },
+      { x: boss.x - shoulderSpan, y: shoulderY },
+      { x: boss.x + shoulderSpan, y: shoulderY },
+      { x: this.arena.width * (0.14 + Math.random() * 0.72), y: 74 + Math.random() * 24 },
+    ];
+
+    for (let i = 0; i < count; i++) {
+      if (this.bossOrbs.length >= maxOrbs) break;
+      const orig = radialBurst
+        ? { x: boss.x, y: starY }
+        : origins[(i + Math.floor(this.darkFountain.age * 5)) % origins.length];
+
+      let vx: number;
+      let vy: number;
+      const speed = 205 + Math.random() * 115;
+
+      if (radialBurst) {
+        const frac = count <= 1 ? 0.5 : i / (count - 1);
+        const ang = Math.PI * (0.12 + frac * 0.76); // downward fan across the entire arena!
+        vx = Math.cos(ang) * speed * 1.1;
+        vy = Math.sin(ang) * speed * 0.95;
+      } else {
+        const laneFrac =
+          count <= 1
+            ? 0.12 + Math.random() * 0.76
+            : Math.min(0.92, Math.max(0.08, (i + 0.5) / count + (Math.random() - 0.5) * 0.18));
+        const targetX = this.arena.width * laneFrac;
+        const targetY = this.arena.groundY - 16 - Math.random() * 110;
+        const dx = targetX - orig.x;
+        const dy = Math.max(55, targetY - orig.y);
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        vx = (dx / dist) * speed;
+        vy = (dy / dist) * speed;
+      }
+
+      this.bossOrbs.push({
+        x: orig.x,
+        y: orig.y,
+        vx,
+        vy,
+        radius: 15 + (i % 3) * 2,
+        color: i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#38bdf8' : '#cbd5e1',
+        coreColor: '#040408',
+        parried: false,
+        age: 0,
+        isDarkProjectile: true,
+        swayPhase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
   private triggerBossArmorBreak(m: MonsterInstance, isManualSlash = false): void {
     const mx = m.x;
     const my = m.y;
@@ -2327,6 +2720,11 @@ export class GameEngine {
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
     this.spawnDeathExplosion(mx, my, '#ffe44d', m.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
+
+    //On every Titan Armor Break (75%, 50%, 25% HP), unleash a radial Dark Starburst projectile ring!
+    if (m.isRoaringTitan) {
+      this.spawnTitanDarkProjectileVolley(m, 6, true);
+    }
 
     // At 50% HP, The Titan unleashes a furious mid-fight Deltarune enrage shriek!
     if (m.isRoaringTitan && m.armorStagesBroken === 2) {
@@ -3054,6 +3452,7 @@ export class GameEngine {
     this.slashArcs = [];
     this.dyingGhosts = [];
     this.bossOrbs = [];
+    this.zenithWaves = [];
     this.skyMeteors = [];
     this.lightningBolts = [];
     this.echoQueue = [];
@@ -3405,9 +3804,9 @@ export class GameEngine {
     if (target.isRoaringTitan) {
       // Weak spots on The Titan appear dead-center on its blazing Star-face or watching shoulder-eyes!
       const spots = [
-        { ox: 0, oy: -0.22 },
-        { ox: -0.62, oy: 0.24 },
-        { ox: 0.62, oy: 0.24 },
+        { ox: 0, oy: -0.36 },
+        { ox: -0.95, oy: 0.36 },
+        { ox: 0.95, oy: 0.36 },
       ];
       const pick = spots[Math.floor(Math.random() * spots.length)];
       target.weakSpot = {
@@ -3726,13 +4125,14 @@ export class GameEngine {
       }
     }
 
-    // 8. Slash arcs & Chain Lightning bolts
+    // 8. Slash arcs, Zenith Rainbow Boomerang Shockwaves & Chain Lightning bolts
     for (let i = this.slashArcs.length - 1; i >= 0; i--) {
       this.slashArcs[i].life += clampedDt;
       if (this.slashArcs[i].life >= this.slashArcs[i].maxLife) {
         this.slashArcs.splice(i, 1);
       }
     }
+    this.updateZenithBoomerangWaves(clampedDt);
     for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
       this.lightningBolts[i].life += clampedDt;
       if (this.lightningBolts[i].life >= this.lightningBolts[i].maxLife) {
@@ -3740,23 +4140,30 @@ export class GameEngine {
       }
     }
 
-    // 9. Deflectable Boss Orbs (Sword Parry) & Falling Star Caches!
+    // 9. Deflectable Boss Orbs / Titan Dark Projectile Barrages (Sword Parry) & Falling Star Caches!
     if (
       this.monsters.length > 0 &&
       this.monsters[0].isBoss &&
       (this.bossTimer > 1.5 ||
-        (this.monsters[0].isRoaringTitan && this.darkFountain.age > 2.45))
+        (this.monsters[0].isRoaringTitan && this.darkFountain.age > 1.75))
     ) {
       this.bossOrbCooldown -= clampedDt;
-      if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 2) {
-        const boss = this.monsters[0];
-        this.bossOrbCooldown = boss.isRoaringTitan
-          ? 2.1 + Math.random() * 1.0
-          : 2.6 + Math.random() * 1.25;
+      const boss = this.monsters[0];
+      if (boss.isRoaringTitan) {
+        if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 26) {
+          const enraged = boss.hp < boss.maxHp * 0.5;
+          this.bossOrbCooldown = enraged
+            ? 0.25 + Math.random() * 0.14
+            : 0.34 + Math.random() * 0.18;
+          const volleyCount = enraged
+            ? 5 + Math.floor(Math.random() * 3)
+            : 3 + Math.floor(Math.random() * 3);
+          this.spawnTitanDarkProjectileVolley(boss, volleyCount, false);
+        }
+      } else if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 2) {
+        this.bossOrbCooldown = 2.6 + Math.random() * 1.25;
         const originX = boss.x;
-        const originY = boss.isRoaringTitan
-          ? Math.max(115, this.arena.groundY - 255)
-          : boss.y;
+        const originY = boss.y;
         const aimRight = originX < this.arena.width * 0.5;
         const targetX = aimRight
           ? this.arena.width * (0.68 + Math.random() * 0.2)
@@ -3772,8 +4179,8 @@ export class GameEngine {
           vx: (dx / dist) * speed,
           vy: (dy / dist) * speed,
           radius: 17,
-          color: boss.isRoaringTitan ? '#94a3b8' : boss.eyeColor || '#f43f5e',
-          coreColor: boss.isRoaringTitan ? '#05050a' : '#ffffff',
+          color: boss.eyeColor || '#f43f5e',
+          coreColor: '#ffffff',
           parried: false,
           age: 0,
         });
@@ -3782,6 +4189,7 @@ export class GameEngine {
 
     for (let i = this.bossOrbs.length - 1; i >= 0; i--) {
       const orb = this.bossOrbs[i];
+      if (!orb) continue;
       orb.age += clampedDt;
       if (orb.parried) {
         const boss = this.monsters[0];
@@ -3799,18 +4207,22 @@ export class GameEngine {
 
         const hitRadius = this.arena.monsterRadius * boss.scale * 0.72 + orb.radius;
         if (Math.hypot(orb.x - boss.x, orb.y - boss.y) <= hitRadius) {
+          const parryMult = boss.isRoaringTitan ? 3.5 : 15;
           const parryDmg = Math.max(
             10,
-            Math.round(this.getSlashDamage() * 15 * this.getCritMultiplier())
+            Math.round(this.getSlashDamage() * parryMult * this.getCritMultiplier())
           );
-          this.shakeIntensity = Math.max(this.shakeIntensity, 15);
-          this.spawnDeathExplosion(orb.x, orb.y, '#38bdf8', '#fde047', 22);
+          this.shakeIntensity = Math.max(this.shakeIntensity, boss.isRoaringTitan ? 9 : 15);
+          this.spawnDeathExplosion(orb.x, orb.y, '#38bdf8', '#fde047', 18);
           this.bossOrbs.splice(i, 1);
           this.applyDamageToMonster(parryDmg, boss.x, boss.y, true, false, 0, true, true, boss);
         }
       } else {
         orb.x += orb.vx * clampedDt;
         orb.y += orb.vy * clampedDt;
+        if (orb.isDarkProjectile) {
+          orb.x += Math.sin(orb.age * 7.2 + (orb.swayPhase ?? 0)) * 46 * clampedDt;
+        }
         if (
           orb.x < -30 ||
           orb.x > this.arena.width + 30 ||

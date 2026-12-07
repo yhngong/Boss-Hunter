@@ -5,7 +5,24 @@ import {
   getSwordPixelSprite,
   getTitanColossusSprites,
 } from './sprites';
-import { BossOrb, LightningBolt, MonsterInstance, SkyCacheMeteor, SlashArc } from './types';
+import {
+  BossOrb,
+  LightningBolt,
+  MonsterInstance,
+  SkyCacheMeteor,
+  SlashArc,
+  ZenithBoomerangWave,
+} from './types';
+
+const RAINBOW_SHOCK_COLORS = [
+  '#FF3366',
+  '#FF8C1A',
+  '#FFE44D',
+  '#36F59B',
+  '#22D3EE',
+  '#818CF8',
+  '#E879F9',
+] as const;
 
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
 const OUTLINE = '#141020';
@@ -589,9 +606,12 @@ export class GameRenderer {
       this.drawPixelBossOrb(ctx, orb);
     }
 
-    // 8c. Jagged Pixel Chain Lightning Arcs!
+    // 8c. Jagged Pixel Chain Lightning Arcs & Zenith Rainbow Boomerang Shockwaves!
     for (const bolt of this.engine.lightningBolts) {
       this.drawPixelLightningBolt(ctx, bolt);
+    }
+    for (const wave of this.engine.zenithWaves) {
+      this.drawZenithBoomerangWave(ctx, wave);
     }
 
     // 8d. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
@@ -1056,25 +1076,131 @@ export class GameRenderer {
         ctx.fillStyle = s <= 2 ? '#FEF08A' : '#38BDF8';
         ctx.fillRect(tx - 1, ty - 1, 3, 3);
       }
+    } else if (orb.isDarkProjectile) {
+      // Trailing dark-flame motes behind The Titan's dark projectiles!
+      const speed = Math.max(1, Math.hypot(orb.vx, orb.vy));
+      const ux = orb.vx / speed;
+      const uy = orb.vy / speed;
+      for (let s = 1; s <= 3; s++) {
+        const tx = Math.round(px - ux * s * 3);
+        const ty = Math.round(py - uy * s * 3);
+        ctx.fillStyle = s % 2 === 1 ? '#FFFFFF' : '#38BDF8';
+        ctx.fillRect(tx - 1, ty - 1, 3, 3);
+        ctx.fillStyle = '#030308';
+        ctx.fillRect(tx, ty, 1, 1);
+      }
     }
 
     const pulse = Math.floor(this.clock * 14 + orb.age * 10) % 2;
     const rad = r + pulse;
+
+    if (orb.isDarkProjectile && !orb.parried) {
+      // Deltarune Dark-Star spike thorns rotating around the abyssal core!
+      ctx.fillStyle = orb.color;
+      if (pulse === 0) {
+        ctx.fillRect(px - rad - 2, py, rad * 2 + 5, 1);
+        ctx.fillRect(px, py - rad - 2, 1, rad * 2 + 5);
+      } else {
+        for (let k = -rad - 1; k <= rad + 1; k++) {
+          ctx.fillRect(px + k, py + k, 1, 1);
+          ctx.fillRect(px + k, py - k, 1, 1);
+        }
+      }
+    }
+
     for (let y = -rad - 1; y <= rad + 1; y++) {
       for (let x = -rad - 1; x <= rad + 1; x++) {
         const d = Math.hypot(x, y);
-        if (d <= rad * 0.45) {
+        if (d <= rad * 0.52) {
           ctx.fillStyle = orb.coreColor;
           ctx.fillRect(px + x, py + y, 1, 1);
-        } else if (d <= rad - 0.3) {
+        } else if (d <= rad - 0.25) {
           ctx.fillStyle = orb.color;
           ctx.fillRect(px + x, py + y, 1, 1);
         } else if (d <= rad + 0.9) {
-          ctx.fillStyle = OUTLINE;
+          ctx.fillStyle = orb.isDarkProjectile ? '#020205' : OUTLINE;
           ctx.fillRect(px + x, py + y, 1, 1);
         }
       }
     }
+  }
+
+  private drawZenithBoomerangWave(
+    ctx: CanvasRenderingContext2D,
+    wave: ZenithBoomerangWave
+  ): void {
+    const u = wave.age / Math.max(0.01, wave.duration);
+    if (u >= 1) return;
+
+    const fade = u > 0.86 ? Math.max(0, (1 - u) / 0.14) : 1;
+    ctx.save();
+
+    // 1. Prismatic Rainbow Ribbon Wake trailing behind the boomerang!
+    for (let i = 1; i < wave.trail.length; i++) {
+      const p0 = wave.trail[i - 1];
+      const p1 = wave.trail[i];
+      const frac = i / wave.trail.length;
+      ctx.globalAlpha = fade * frac * 0.72;
+      const x0 = Math.round(p0.x / PIXEL_SCALE);
+      const y0 = Math.round(p0.y / PIXEL_SCALE);
+      const x1 = Math.round(p1.x / PIXEL_SCALE);
+      const y1 = Math.round(p1.y / PIXEL_SCALE);
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+      const sz = frac > 0.6 ? 3 : 2;
+      const off = Math.floor(sz / 2);
+      ctx.fillStyle = p1.color;
+      for (let s = 0; s <= steps; s++) {
+        const sx = Math.round(x0 + ((x1 - x0) * s) / steps);
+        const sy = Math.round(y0 + ((y1 - y0) * s) / steps);
+        ctx.fillRect(sx - off, sy - off, sz, sz);
+      }
+    }
+
+    // 2. Whirling Twin-Blade Prismatic Rainbow Boomerang Shockwave Crescent!
+    ctx.globalAlpha = fade;
+    const cx = Math.round(wave.x / PIXEL_SCALE);
+    const cy = Math.round(wave.y / PIXEL_SCALE);
+    const arcRadius = 10;
+    const sampleCount = 22;
+
+    for (let pass = 0; pass < 3; pass++) {
+      for (let wing = 0; wing < 2; wing++) {
+        const baseAng = wave.spinAngle + wing * Math.PI;
+        const r = wing === 0 ? arcRadius : arcRadius - 3;
+        for (let i = 0; i <= sampleCount; i++) {
+          const t = (i / sampleCount) * 2 - 1; // -1 .. +1 along crescent
+          const taper = 1 - t * t;
+          if (taper <= 0.05) continue;
+          if (pass === 2 && Math.abs(t) > 0.65) continue;
+
+          const ang = baseAng + t * 1.25;
+          const bow = (1 - taper) * -2.2;
+          const px = Math.round(cx + Math.cos(ang) * (r + bow));
+          const py = Math.round(cy + Math.sin(ang) * (r + bow));
+
+          const colIdx =
+            (wave.hueOffset + i + wing * 3 + Math.floor(this.clock * 24)) %
+            RAINBOW_SHOCK_COLORS.length;
+          ctx.fillStyle =
+            pass === 0
+              ? OUTLINE
+              : pass === 1
+                ? RAINBOW_SHOCK_COLORS[colIdx]
+                : '#FFFFFF';
+
+          const thick =
+            pass === 0
+              ? Math.max(2, Math.round(3 * taper) + 2)
+              : pass === 1
+                ? Math.max(1, Math.round(3 * taper))
+                : 1;
+          const off = Math.floor(thick / 2);
+          ctx.fillRect(px - off, py - off, thick, thick);
+        }
+      }
+    }
+
+    ctx.restore();
   }
 
   private drawPixelLightningBolt(ctx: CanvasRenderingContext2D, bolt: LightningBolt): void {

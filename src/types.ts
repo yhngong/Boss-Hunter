@@ -250,6 +250,33 @@ export interface BossOrb {
   coreColor: string;
   parried: boolean;
   age: number;
+  isDarkProjectile?: boolean;
+  swayPhase?: number;
+}
+
+export interface ZenithBoomerangWave {
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+  apexX: number;
+  apexY: number;
+  perpX: number;
+  perpY: number;
+  curveDir: number;
+  spinAngle: number;
+  headingAngle: number;
+  radius: number;
+  baseHalfSlashDamage: number;
+  age: number;
+  duration: number;
+  hueOffset: number;
+  targetMonster: MonsterInstance | null;
+  trail: Array<{ x: number; y: number; color: string }>;
+  hitMap: Map<
+    MonsterInstance,
+    { outboundHit: boolean; returnHit: boolean; lastHitAge: number }
+  >;
 }
 
 export interface SkyCacheMeteor {

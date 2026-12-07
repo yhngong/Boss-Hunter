@@ -322,8 +322,8 @@ export class GameRenderer {
     }
 
     // 2b. Ominous Dark-World clouds + Colossal Horizon Titan (shoulders & head poking out behind ground!)
-    //     + Massive Dark Fountain that fades away to summon The Titan!
-    if (fountainActive) {
+    //     + Massive Dark Fountain aligned to DarkFountainTobyFox.mp3!
+    if (fountainActive && this.engine.darkFountain.age >= GameEngine.FOUNTAIN_RIP_OPEN_SEC) {
       this.drawRoaringSkyClouds(ctx, stagePw);
     }
 
@@ -850,27 +850,69 @@ export class GameRenderer {
     groundPy: number,
     stagePw: number
   ): void {
+    const age = this.engine.darkFountain.age;
+    const ripSec = GameEngine.FOUNTAIN_RIP_OPEN_SEC; // 0.73s exact transient in DarkFountainTobyFox.mp3!
+
+    // Phase A (0.00s .. 0.73s): Pre-rip glowing Determination seam & piercing light-needles in the floor!
+    if (age < ripSec) {
+      const charge = Math.max(0, Math.min(1, age / ripSec));
+      // Brief inward tension pinch right at 0.69s..0.725s matching the quiet breath before the 0.73s blast!
+      const pinch = age > 0.68 ? Math.max(0.28, 1 - (age - 0.68) / 0.06) : 1;
+      const seamHw = Math.max(2, Math.round((4 + charge * 16) * pinch));
+      const jitter = Math.round(Math.sin(this.clock * 55) * 1.5 * charge);
+
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(fx - seamHw - 3 + jitter, groundPy - 1, (seamHw + 3) * 2 + 1, 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(fx - seamHw + jitter, groundPy - 2, seamHw * 2 + 1, 3);
+
+      // Razor-thin vertical Determination light-needles straining upward before ripping open!
+      const needleOffsets = [-9, -4, 0, 5, 10];
+      for (let ni = 0; ni < needleOffsets.length; ni++) {
+        const nx = fx + Math.round(needleOffsets[ni] * charge * pinch) + jitter;
+        const maxNeedleH = ni === 2 ? 42 : ni === 1 || ni === 3 ? 26 : 15;
+        const pulse = 0.65 + 0.35 * Math.sin(this.clock * 32 + ni * 1.9);
+        const nh = Math.max(3, Math.round(maxNeedleH * charge * pulse * pinch));
+        ctx.fillStyle = ni === 2 ? '#FFFFFF' : '#67E8F9';
+        ctx.fillRect(nx, groundPy - nh, ni === 2 ? 2 : 1, nh);
+      }
+      return;
+    }
+
+    // Phase B (0.73s .. 6.85s): VIOLENT RIP-OPEN -> Colossal Roaring Dark Fountain -> Fade to Summon The Titan!
     const fountainAlpha = this.engine.getDarkFountainFadeAlpha();
     if (fountainAlpha <= 0.01) return;
 
-    const age = this.engine.darkFountain.age;
-    const eruptionScale = age < 0.28 ? 0.24 + (age / 0.28) * 0.76 : 1;
-    // As the colossal Fountain fades to summon The Titan, its column gently condenses inward!
+    const sinceRip = age - ripSec;
+    // Vertical beam blasts from groundPy to y=0 in 0.11s (0.73s -> 0.84s)!
+    const verticalReach = Math.min(1, sinceRip / 0.11);
+    const topPy = Math.max(0, Math.round(groundPy * (1 - verticalReach)));
+
+    // Horizontal width rips open fast at 0.73s..0.95s, hitting full colossal width on the 1.45s audio peak!
+    const fastTear = Math.min(1, sinceRip / 0.22);
+    const fullCrescendo = Math.min(1, sinceRip / 0.72);
+    const eruptionScale = 0.06 + 0.72 * Math.pow(fastTear, 0.55) + 0.22 * fullCrescendo;
+
+    // Subtle breathing surge aligned with the MP3's roaring geyser waves
+    const audioPulse = 1 + 0.05 * Math.sin(sinceRip * 8.4);
     const condenseScale = 0.68 + 0.32 * fountainAlpha;
-    const maxHalfW = Math.max(54, Math.round(stagePw * 0.25 * eruptionScale * condenseScale));
+    const maxHalfW = Math.max(
+      4,
+      Math.round(stagePw * 0.25 * eruptionScale * condenseScale * audioPulse)
+    );
 
     ctx.save();
     ctx.globalAlpha = fountainAlpha;
 
-    // 1. Colossal Surging Deltarune Dark Fountain Pillar (groundPy -> y = 0)!
-    for (let y = 0; y <= groundPy + 1; y++) {
+    // 1. Colossal Surging Deltarune Dark Fountain Pillar (groundPy -> topPy)!
+    for (let y = topPy; y <= groundPy + 1; y++) {
       const v = 1 - y / Math.max(1, groundPy); // 0 at ground, 1 at top of sky
-      const wave1 = Math.sin(y * 0.11 - this.clock * 14) * 5.5;
-      const wave2 = Math.cos(y * 0.065 - this.clock * 9.5) * 4.0;
+      const wave1 = Math.sin(y * 0.11 - this.clock * 14) * 5.5 * fastTear;
+      const wave2 = Math.cos(y * 0.065 - this.clock * 9.5) * 4.0 * fastTear;
       const flare = 0.82 + v * 0.58 + (y > groundPy - 12 ? (12 - (groundPy - y)) * 0.05 : 0);
       const hw = Math.max(
-        10,
-        Math.round(maxHalfW * flare + Math.sin(y * 0.16 - this.clock * 12) * 3)
+        3,
+        Math.round(maxHalfW * flare + Math.sin(y * 0.16 - this.clock * 12) * 3 * fastTear)
       );
       const cx = Math.round(fx + (wave1 + wave2) * 0.6);
 
@@ -882,18 +924,18 @@ export class GameRenderer {
 
       // Broad iridescent Dark-Fountain cobalt / teal / deep-cyan curtains
       ctx.fillStyle = (y + Math.floor(this.clock * 22)) % 4 < 2 ? '#0284C7' : '#0D9488';
-      ctx.fillRect(cx - hw + 4, y, Math.max(4, hw * 2 - 7), 1);
+      ctx.fillRect(cx - hw + 4, y, Math.max(2, hw * 2 - 7), 1);
 
-      const innerHw = Math.max(4, Math.round(hw * 0.62));
+      const innerHw = Math.max(2, Math.round(hw * 0.62));
       ctx.fillStyle = '#38BDF8';
       ctx.fillRect(cx - innerHw, y, innerHw * 2 + 1, 1);
 
-      const brightHw = Math.max(3, Math.round(hw * 0.44));
+      const brightHw = Math.max(2, Math.round(hw * 0.44));
       ctx.fillStyle = '#67E8F9';
       ctx.fillRect(cx - brightHw, y, brightHw * 2 + 1, 1);
 
-      // Blinding white Determination Fountain core!
-      const coreRatio = age < 0.5 ? 0.34 : 0.26 * fountainAlpha;
+      // Blinding white Determination Fountain core (flashes extra wide right on the 0.73s rip-open)!
+      const coreRatio = sinceRip < 0.35 ? 0.52 - sinceRip * 0.6 : 0.28 * fountainAlpha;
       const coreHw = Math.max(2, Math.round(hw * coreRatio));
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(cx - coreHw, y, coreHw * 2 + 1, 1);
@@ -909,6 +951,7 @@ export class GameRenderer {
     for (let i = 0; i < 36; i++) {
       const u = (this.clock * 0.58 + i * 0.137) % 1;
       const py = Math.round(groundPy * (1 - u));
+      if (py < topPy) continue;
       const spread = maxHalfW * (0.75 + u * 0.65);
       const px = Math.round(fx + Math.sin(this.clock * 3.1 + i * 2.17) * spread);
       const sz = i % 3 === 0 ? 3 : 2;

@@ -290,6 +290,7 @@ export class GameEngine {
   }
 
   public hardReset(): void {
+    sound.stopDarkFountainOpenAudio();
     localStorage.removeItem(SAVE_KEY);
     this.state = this.createDefaultState();
     sound.setMuted(false);
@@ -1125,9 +1126,16 @@ export class GameEngine {
     return true;
   }
 
+  // Exact waveform-analyzed cues in DarkFountainTobyFox.mp3:
+  // 0.00s..0.72s: quiet blade-stab Determination charge & trembling floor seam
+  // 0.73s:        VIOLENT FOUNTAIN RIP-OPEN TRANSIENT (rms jumps 0.017 -> 0.266, peak 0.830!)
+  // 0.73s..4.45s: colossal roaring Dark Fountain geyser surging into the heavens
+  // 4.45s..6.85s: deep Titan emergence bass swell (peak 0.873 @ 4.90s) as Fountain fades to summon The Titan!
+  public static readonly FOUNTAIN_RIP_OPEN_SEC = 0.73;
+
   public getTitanRiseProgress(): number {
     if (!this.darkFountain.active) return 1;
-    const raw = (this.darkFountain.age - 1.05) / 1.35;
+    const raw = (this.darkFountain.age - 4.35) / 2.3;
     const t = Math.max(0, Math.min(1, raw));
     return 1 - Math.pow(1 - t, 3);
   }
@@ -1135,9 +1143,9 @@ export class GameEngine {
   public getDarkFountainFadeAlpha(): number {
     if (!this.darkFountain.active) return 0;
     const age = this.darkFountain.age;
-    if (age <= 1.15) return 1;
-    if (age >= 2.45) return 0;
-    return Math.pow(1 - (age - 1.15) / 1.3, 1.15);
+    if (age <= 4.45) return 1;
+    if (age >= 6.85) return 0;
+    return Math.pow(1 - (age - 4.45) / 2.4, 1.15);
   }
 
   public openDarkFountainAndSpawnTitan(fountainX: number): void {
@@ -1159,10 +1167,12 @@ export class GameEngine {
       age: 0,
     };
 
+    // Start DarkFountainTobyFox.mp3 at 0.00s; clear any lingering crack banner so 0.00s..0.73s holds tense silence
+    // until the colossal Dark Fountain RIPS OPEN on the exact 0.73s audio blast!
+    this.bannerTimer = 0;
     sound.playDarkFountainOpen();
-    this.shakeIntensity = 26;
-    this.spawnDeathExplosion(centeredFountainX, this.arena.groundY - 16, '#ffffff', '#38bdf8', 42);
-    this.spawnTitanRoarShockwaves(centeredFountainX, this.arena.groundY - 36, 3, 0.04);
+    this.shakeIntensity = 9;
+    this.spawnHitParticles(centeredFountainX, this.arena.groundY - 6, '#ffffff', 16);
 
     // Titan HP scales directly with the stage you are currently on!
     const stage = this.state.stage;
@@ -1219,14 +1229,7 @@ export class GameEngine {
 
     this.monsters = [titanUnit];
     this.fallbackMonster = titanUnit;
-    this.weakSpotCooldown = 2.6;
-
-    this.showBanner(
-      'DARK FOUNTAIN OPENED',
-      'Darkness surges violently into the heavens...',
-      '#67e8f9',
-      1.4
-    );
+    this.weakSpotCooldown = 5.6;
     this.markUiDirty();
   }
 
@@ -3275,6 +3278,7 @@ export class GameEngine {
   // =========================================================================
 
   public devSetStage(targetStage: number, spawnBossImmediately = false): void {
+    sound.stopDarkFountainOpenAudio();
     const cleanStage = Math.max(1, Math.min(99999, Math.floor(targetStage || 1)));
     this.darkFountain.active = false;
     this.darkFountain.openTimer = 0;
@@ -3865,14 +3869,43 @@ export class GameEngine {
     }
     if (this.darkFountain.active) {
       const prevAge = this.darkFountain.age;
-      this.darkFountain.age += rawDt;
+      const syncedAudioTime = sound.getSyncedDarkFountainTime();
+      if (syncedAudioTime !== null && this.darkFountain.age < 9.5) {
+        this.darkFountain.age = Math.max(this.darkFountain.age, syncedAudioTime);
+      } else {
+        this.darkFountain.age += rawDt;
+      }
       this.darkFountain.openTimer = Math.max(0, this.darkFountain.openTimer - rawDt);
-      if (prevAge < 1.38 && this.darkFountain.age >= 1.38) {
+
+      const age = this.darkFountain.age;
+      const ripSec = GameEngine.FOUNTAIN_RIP_OPEN_SEC;
+
+      // 0.00s..0.73s: Pre-rip trembling ground fissure building Determination pressure!
+      if (age < ripSec) {
+        this.shakeIntensity = Math.max(this.shakeIntensity, 4 + (age / ripSec) * 7);
+      }
+
+      // 0.73s: EXACT RIP-OPEN TRANSIENT in DarkFountainTobyFox.mp3!
+      if (prevAge < ripSec && age >= ripSec) {
+        const fx = this.darkFountain.x;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 30);
+        this.spawnDeathExplosion(fx, this.arena.groundY - 18, '#ffffff', '#38bdf8', 48);
+        this.spawnTitanRoarShockwaves(fx, this.arena.groundY - 38, 4, 0);
+        this.showBanner(
+          'DARK FOUNTAIN OPENED',
+          'Darkness rips violently into the heavens!',
+          '#67e8f9',
+          2.9
+        );
+      }
+
+      // 4.85s: Deep Titan emergence climax in DarkFountainTobyFox.mp3 as the Fountain fades!
+      if (prevAge < 4.85 && age >= 4.85) {
         const titan = this.monsters.find((m) => m.isRoaringTitan);
         const rx = titan ? titan.x : this.darkFountain.x;
-        this.shakeIntensity = Math.max(this.shakeIntensity, 22);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 24);
         this.spawnTitanRoarShockwaves(rx, Math.max(120, this.arena.groundY - 205), 4, 0);
-        this.showBanner('THE TITAN', 'Summoned from the Dark Fountain', '#ffffff', 2.4);
+        this.showBanner('THE TITAN', 'Summoned from the Dark Fountain', '#ffffff', 2.6);
       }
     }
     if (this.swingProgress < 1) {
@@ -4145,7 +4178,7 @@ export class GameEngine {
       this.monsters.length > 0 &&
       this.monsters[0].isBoss &&
       (this.bossTimer > 1.5 ||
-        (this.monsters[0].isRoaringTitan && this.darkFountain.age > 1.75))
+        (this.monsters[0].isRoaringTitan && this.darkFountain.age > 5.85))
     ) {
       this.bossOrbCooldown -= clampedDt;
       const boss = this.monsters[0];

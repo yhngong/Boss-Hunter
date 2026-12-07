@@ -5,6 +5,14 @@ class SoundSynth {
   private noiseBuf: AudioBuffer | null = null;
   private titanScreamBuf: AudioBuffer | null = null;
   private fountainShriekBuf: AudioBuffer | null = null;
+  private darkFountainRawBytes: ArrayBuffer | null = null;
+  private darkFountainMp3Buf: AudioBuffer | null = null;
+  private darkFountainDecodeStarted = false;
+  private darkFountainSrc: AudioBufferSourceNode | null = null;
+  private darkFountainGain: GainNode | null = null;
+  private darkFountainCtxStart = 0;
+  private darkFountainPlaying = false;
+  private darkFountainEl: HTMLAudioElement | null = null;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bgm: HTMLAudioElement | null = null;
   private bgmDuckTimer: number | null = null;
@@ -17,6 +25,7 @@ class SoundSynth {
   private lastCoinTime = 0;
 
   private ensureBgm(): HTMLAudioElement | null {
+    this.preloadDarkFountainMp3();
     if (typeof Audio === 'undefined') return null;
     if (!this.bgm) {
       const baseUrl =
@@ -133,6 +142,8 @@ class SoundSynth {
         curve[i] = Math.tanh(x * 2.4);
       }
       this.driveCurve = curve;
+      this.preloadDarkFountainMp3();
+      this.decodeDarkFountainBuffer(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -942,53 +953,147 @@ class SoundSynth {
     src.start(startAt);
   }
 
-  public playDarkFountainOpen(): void {
-    const ctx = this.ensureContext();
-    const dest = this.out();
-    if (!ctx || !dest) return;
-    const now = ctx.currentTime;
+  private preloadDarkFountainMp3(): void {
+    if (typeof window === 'undefined' || this.darkFountainRawBytes || this.darkFountainEl) return;
+    const baseUrl =
+      (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+    const url = `${baseUrl}DarkFountainTobyFox.mp3`;
 
-    // Duck BGM across the entire Fountain Summoning Shriek -> Fountain Fade -> Titan Emergence Roar!
-    this.duckBgmBriefly(3950);
-
-    // 1. Sharp Determination Dirk earth-stab impact
-    this.scheduleImpactThud(ctx, now, 210, 26, 0.28, 0.45);
-    this.scheduleNoiseSlice(ctx, now, 0.12, 1600, 5800, 620, 2.2, 0.32, true);
-
-    // 2. Immediate Deltarune Chapter 4 Dark Fountain Summoning Shriek as the colossal Fountain erupts!
-    this.playFountainSummonShriek(0.66);
-
-    // 3. Deep surging Dark Fountain sub-bass geyser roar (swells & fades with the giant Fountain!)
-    for (const freq of [48, 72, 96]) {
-      const osc = ctx.createOscillator();
-      osc.type = freq === 48 ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(freq * 0.94, now + 0.04);
-      osc.frequency.linearRampToValueAtTime(freq * 1.06, now + 1.15);
-      osc.frequency.linearRampToValueAtTime(freq * 0.88, now + 2.35);
-
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(180, now + 0.04);
-      lp.frequency.exponentialRampToValueAtTime(980, now + 0.65);
-      lp.frequency.exponentialRampToValueAtTime(210, now + 2.3);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now + 0.04);
-      g.gain.linearRampToValueAtTime(freq === 48 ? 0.22 : 0.13, now + 0.34);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 2.35);
-
-      osc.connect(lp);
-      lp.connect(g);
-      g.connect(dest);
-      osc.start(now + 0.04);
-      osc.stop(now + 2.4);
+    if (typeof Audio !== 'undefined') {
+      const el = new Audio(url);
+      el.preload = 'auto';
+      el.loop = false;
+      this.darkFountainEl = el;
     }
 
-    // 4. As the massive Dark Fountain fades away (~1.38s), The Titan emerges behind the horizon with its deep roar!
-    this.playTitanScream(0.96, 1.38, 0.68);
+    if (typeof fetch !== 'undefined') {
+      void fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then((ab) => {
+          this.darkFountainRawBytes = ab;
+          if (this.ctx && !this.darkFountainMp3Buf && !this.darkFountainDecodeStarted) {
+            this.decodeDarkFountainBuffer(this.ctx);
+          }
+        })
+        .catch(() => {
+          // HTMLAudioElement fallback remains available
+        });
+    }
+  }
+
+  private decodeDarkFountainBuffer(ctx: AudioContext): void {
+    if (!this.darkFountainRawBytes || this.darkFountainDecodeStarted || this.darkFountainMp3Buf) {
+      return;
+    }
+    this.darkFountainDecodeStarted = true;
+    void ctx
+      .decodeAudioData(this.darkFountainRawBytes.slice(0))
+      .then((decoded) => {
+        this.darkFountainMp3Buf = decoded;
+      })
+      .catch(() => {
+        this.darkFountainDecodeStarted = false;
+      });
+  }
+
+  public stopDarkFountainOpenAudio(): void {
+    this.darkFountainPlaying = false;
+    if (this.darkFountainSrc && this.ctx) {
+      try {
+        if (this.darkFountainGain) {
+          const now = this.ctx.currentTime;
+          this.darkFountainGain.gain.cancelScheduledValues(now);
+          this.darkFountainGain.gain.setValueAtTime(
+            Math.max(0.0001, this.darkFountainGain.gain.value),
+            now
+          );
+          this.darkFountainGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+        }
+        this.darkFountainSrc.stop(this.ctx.currentTime + 0.17);
+      } catch {
+        // Already stopped
+      }
+    }
+    this.darkFountainSrc = null;
+    this.darkFountainGain = null;
+
+    if (this.darkFountainEl && !this.darkFountainEl.paused) {
+      this.darkFountainEl.pause();
+      this.darkFountainEl.currentTime = 0;
+    }
+  }
+
+  public getSyncedDarkFountainTime(): number | null {
+    if (this.darkFountainPlaying && this.ctx && this.darkFountainSrc) {
+      return Math.max(0, this.ctx.currentTime - this.darkFountainCtxStart);
+    }
+    if (
+      this.darkFountainEl &&
+      !this.darkFountainEl.paused &&
+      !this.darkFountainEl.ended &&
+      this.darkFountainEl.currentTime > 0
+    ) {
+      return this.darkFountainEl.currentTime;
+    }
+    return null;
+  }
+
+  public playDarkFountainOpen(): void {
+    this.preloadDarkFountainMp3();
+    this.stopDarkFountainOpenAudio();
+
+    if (this.muted || this.volume <= 0.001) return;
+
+    // Duck background music across the full DarkFountainTobyFox.mp3 opening & Titan emergence!
+    this.duckBgmBriefly(8500);
+
+    const ctx = this.ensureContext();
+    const dest = this.out();
+
+    if (ctx && !this.darkFountainMp3Buf && this.darkFountainRawBytes) {
+      this.decodeDarkFountainBuffer(ctx);
+    }
+
+    if (ctx && dest && this.darkFountainMp3Buf) {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.darkFountainMp3Buf;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.95, now);
+
+      src.connect(g);
+      g.connect(dest);
+      src.onended = () => {
+        if (this.darkFountainSrc === src) {
+          this.darkFountainPlaying = false;
+          this.darkFountainSrc = null;
+          this.darkFountainGain = null;
+        }
+      };
+
+      this.darkFountainSrc = src;
+      this.darkFountainGain = g;
+      this.darkFountainCtxStart = now;
+      this.darkFountainPlaying = true;
+      src.start(now);
+      return;
+    }
+
+    // Immediate HTMLAudioElement fallback if clicked before WebAudio decode finishes
+    if (this.darkFountainEl) {
+      this.darkFountainEl.muted = this.muted;
+      this.darkFountainEl.volume = Math.max(0, Math.min(1, this.volume * 0.95));
+      this.darkFountainEl.currentTime = 0;
+      void this.darkFountainEl.play().catch(() => {
+        // Fallback to procedural shriek only if media playback is blocked
+        this.playFountainSummonShriek(0.62);
+      });
+    }
   }
 
   public playTitanSeal(): void {
+    this.stopDarkFountainOpenAudio();
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;

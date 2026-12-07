@@ -1,6 +1,10 @@
 import { SWORD_SKINS, getBiomeForStage } from './data';
 import { GameEngine } from './engine';
-import { getMonsterPixelSprites, getSwordPixelSprite } from './sprites';
+import {
+  getMonsterPixelSprites,
+  getSwordPixelSprite,
+  getTitanColossusSprites,
+} from './sprites';
 import { BossOrb, LightningBolt, MonsterInstance, SkyCacheMeteor, SlashArc } from './types';
 
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
@@ -300,7 +304,28 @@ export class GameRenderer {
       this.drawBiomeLandmarks(ctx, pw, groundPy, biome.id, biome.accentGlow);
     }
 
-    // 2b. Roaring Dark Fountain Geyser (erupting from ground into the heavens!)
+    // 2b. Ominous Dark-World clouds + Colossal Horizon Titan (shoulders & head poking out behind ground!)
+    //     + Massive Dark Fountain that fades away to summon The Titan!
+    if (fountainActive) {
+      this.drawRoaringSkyClouds(ctx, stagePw);
+    }
+
+    for (const ghost of this.engine.dyingGhosts) {
+      if (!ghost.monster.isRoaringTitan) continue;
+      this.drawSplitHorizonTitanGhost(
+        ctx,
+        Math.round(ghost.x / PIXEL_SCALE),
+        groundPy,
+        ghost.progress,
+        ghost.slashAngle
+      );
+    }
+
+    for (const m of this.engine.monsters) {
+      if (!m || m.hp <= 0 || !m.isRoaringTitan) continue;
+      this.drawBackgroundHorizonTitan(ctx, m, groundPy);
+    }
+
     if (fountainActive) {
       this.drawDarkFountain(
         ctx,
@@ -348,6 +373,7 @@ export class GameRenderer {
 
     // 4. Dying Split-in-Two Pixel Monster Ghosts!
     for (const ghost of this.engine.dyingGhosts) {
+      if (ghost.monster.isRoaringTitan) continue;
       this.drawSplitPixelGhost(
         ctx,
         ghost.monster,
@@ -366,6 +392,7 @@ export class GameRenderer {
 
     // Draw all ground shadows first so overlapping jumps layer cleanly!
     for (const m of activeMonsters) {
+      if (m.isRoaringTitan) continue;
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
@@ -394,24 +421,28 @@ export class GameRenderer {
       const spriteSize = Math.max(12, Math.round(mr * 2.1 * m.scale * pop));
       const scaledMr = mr * m.scale;
 
-      const pack = getMonsterPixelSprites(m);
-      const sprite =
-        m.hitFlash > 0
-          ? pack.flash[frame]
-          : m.hurtTimer > 0
-            ? pack.hurt
-            : pack.frames[frame];
-
       const w = Math.max(10, Math.round(spriteSize * (1 + m.squash)));
       const h = Math.max(10, Math.round(spriteSize * (1 - m.squash * 0.8)));
-      const leanFactor = m.archetype === 'wyvern' ? 0.00052 : 0.00038;
-      const airLean = m.inAir ? Math.max(-0.18, Math.min(0.18, m.vx * leanFactor)) : 0;
 
-      ctx.save();
-      ctx.translate(drawPx, drawPy);
-      if (airLean !== 0) ctx.rotate(airLean);
-      ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
-      ctx.restore();
+      // The Titan is drawn colossally behind the ground horizon in Step 2b; skip 48x48 foreground draw!
+      if (!m.isRoaringTitan) {
+        const pack = getMonsterPixelSprites(m);
+        const sprite =
+          m.hitFlash > 0
+            ? pack.flash[frame]
+            : m.hurtTimer > 0
+              ? pack.hurt
+              : pack.frames[frame];
+
+        const leanFactor = m.archetype === 'wyvern' ? 0.00052 : 0.00038;
+        const airLean = m.inAir ? Math.max(-0.18, Math.min(0.18, m.vx * leanFactor)) : 0;
+
+        ctx.save();
+        ctx.translate(drawPx, drawPy);
+        if (airLean !== 0) ctx.rotate(airLean);
+        ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
+        ctx.restore();
+      }
 
       // Sizzling glowing sword cut scars across the monster's hide (quick smooth fade!)
       for (const wd of m.wounds) {
@@ -444,12 +475,12 @@ export class GameRenderer {
         }
       }
 
-      // 6b. Elite Gilded Champion Sparkles, Roaring Titan Darkness Flakes + Elemental Status Visuals!
-      if (m.isRoaringTitan) {
-        for (let ti = 0; ti < 5; ti++) {
-          const phase = this.clock * 3.2 + ti * 1.35;
-          const tx = Math.round(drawPx + Math.cos(phase) * (w * 0.52));
-          const ty = Math.round(drawPy + Math.sin(phase * 1.3) * (h * 0.42));
+      // 6b. Elite Gilded Champion Sparkles, Titan Darkness Flakes + Elemental Status Visuals!
+      if (m.isRoaringTitan && this.engine.getTitanRiseProgress() > 0.35) {
+        for (let ti = 0; ti < 7; ti++) {
+          const phase = this.clock * 2.4 + ti * 1.15;
+          const tx = Math.round(drawPx + Math.cos(phase) * 78);
+          const ty = Math.min(groundPy - 5, Math.round(groundPy - 48 + Math.sin(phase * 1.3) * 38));
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(tx - 1, ty - 1, 3, 3);
           ctx.fillStyle = '#05050A';
@@ -689,77 +720,183 @@ export class GameRenderer {
     }
   }
 
-  private drawDarkFountain(
-    ctx: CanvasRenderingContext2D,
-    fx: number,
-    groundPy: number,
-    stagePw: number
-  ): void {
-    const openT = this.engine.darkFountain.openTimer; // 1.15 -> 0 on eruption
-    const surgeScale = openT > 0.7 ? (1.15 - openT) / 0.45 : 1;
-
-    // 1. Billowing Roaring Dark Clouds pooling across the top of the sky!
+  private drawRoaringSkyClouds(ctx: CanvasRenderingContext2D, stagePw: number): void {
     for (let x = 0; x < stagePw; x += 2) {
       const cloudH =
-        10 +
+        11 +
         Math.floor(
           Math.abs(
-            Math.sin(x * 0.06 + this.clock * 2.2) * 7 +
-              Math.cos(x * 0.13 - this.clock * 1.6) * 4
+            Math.sin(x * 0.055 + this.clock * 2.0) * 8 +
+              Math.cos(x * 0.12 - this.clock * 1.5) * 4
           )
         );
-      ctx.fillStyle = '#04040A';
+      ctx.fillStyle = '#030308';
       ctx.fillRect(x, 0, 2, cloudH);
       if ((x + Math.floor(this.clock * 8)) % 6 === 0) {
         ctx.fillStyle = '#38BDF8';
         ctx.fillRect(x, cloudH, 2, 1);
       }
     }
+  }
 
-    // 2. Towering surging Deltarune Dark Fountain Pillar (groundPy -> y = 0)!
-    const baseHalfW = Math.max(5, Math.round(13 * surgeScale));
+  private drawBackgroundHorizonTitan(
+    ctx: CanvasRenderingContext2D,
+    m: MonsterInstance,
+    groundPy: number
+  ): void {
+    const rise = this.engine.getTitanRiseProgress();
+    if (rise <= 0.005) return;
+
+    const pack = getTitanColossusSprites();
+    const frame: 0 | 1 =
+      m.stunTimer > 0 ? 0 : Math.floor((this.clock + m.seed * 0.07) * 1.85) % 2 === 0 ? 0 : 1;
+    const sprite =
+      m.hitFlash > 0
+        ? pack.flash[frame]
+        : m.hurtTimer > 0
+          ? pack.hurt
+          : pack.frames[frame];
+
+    const fitScale = Math.min(1.06, Math.max(0.7, (groundPy - 40) / 136));
+    const drawW = Math.round(sprite.width * fitScale * (1 + m.squash));
+    const drawH = Math.round(sprite.height * fitScale * (1 - m.squash * 0.6));
+
+    const cx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
+    const bobPy = Math.round(Math.sin(this.clock * 1.65) * 2);
+    const recoilPy = Math.round((m.recoilY * 0.5) / PIXEL_SCALE);
+    // Anchor bottom 18 sprite rows below groundPy so ONLY broad shoulders & head poke out above ground!
+    const risenBottomPy = groundPy + Math.round(18 * fitScale) + bobPy + recoilPy;
+    const hiddenOffsetPy = Math.round((1 - rise) * (drawH + 6));
+    const bottomPy = risenBottomPy + hiddenOffsetPy;
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, rise * 1.35);
+    ctx.drawImage(sprite, Math.round(cx - drawW / 2), bottomPy - drawH, drawW, drawH);
+    ctx.restore();
+  }
+
+  private drawSplitHorizonTitanGhost(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    groundPy: number,
+    progress: number,
+    slashAngle: number
+  ): void {
+    if (progress > 0.78 && Math.floor(progress * 24) % 2 === 0) return;
+    const pack = getTitanColossusSprites();
+    const sprite = progress < 0.22 ? pack.flash[0] : pack.frames[0];
+    const fitScale = Math.min(1.06, Math.max(0.7, (groundPy - 40) / 136));
+    const drawW = Math.round(sprite.width * fitScale);
+    const drawH = Math.round(sprite.height * fitScale);
+    const sinkPy = Math.round(progress * 38);
+    const bottomPy = groundPy + Math.round(18 * fitScale) + sinkPy;
+    const topPy = bottomPy - drawH;
+    const sep = Math.round(progress * 22);
+    const nx = Math.round(-Math.sin(slashAngle) * sep);
+
+    const halfSw = Math.floor(sprite.width / 2);
+    const halfDw = Math.floor(drawW / 2);
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - progress * 0.95);
+    ctx.drawImage(
+      sprite,
+      0,
+      0,
+      halfSw,
+      sprite.height,
+      Math.round(cx - halfDw - Math.abs(nx) - 2),
+      topPy,
+      halfDw,
+      drawH
+    );
+    ctx.drawImage(
+      sprite,
+      halfSw,
+      0,
+      sprite.width - halfSw,
+      sprite.height,
+      Math.round(cx + Math.abs(nx) + 2),
+      topPy,
+      drawW - halfDw,
+      drawH
+    );
+    ctx.restore();
+  }
+
+  private drawDarkFountain(
+    ctx: CanvasRenderingContext2D,
+    fx: number,
+    groundPy: number,
+    stagePw: number
+  ): void {
+    const fountainAlpha = this.engine.getDarkFountainFadeAlpha();
+    if (fountainAlpha <= 0.01) return;
+
+    const age = this.engine.darkFountain.age;
+    const eruptionScale = age < 0.28 ? 0.24 + (age / 0.28) * 0.76 : 1;
+    // As the colossal Fountain fades to summon The Titan, its column gently condenses inward!
+    const condenseScale = 0.68 + 0.32 * fountainAlpha;
+    const maxHalfW = Math.max(54, Math.round(stagePw * 0.25 * eruptionScale * condenseScale));
+
+    ctx.save();
+    ctx.globalAlpha = fountainAlpha;
+
+    // 1. Colossal Surging Deltarune Dark Fountain Pillar (groundPy -> y = 0)!
     for (let y = 0; y <= groundPy + 1; y++) {
       const v = 1 - y / Math.max(1, groundPy); // 0 at ground, 1 at top of sky
-      const wave1 = Math.sin(y * 0.16 - this.clock * 14) * 2.4;
-      const wave2 = Math.cos(y * 0.09 - this.clock * 9.5) * 1.8;
-      const flare = 1 + v * 0.55 + (y > groundPy - 8 ? (8 - (groundPy - y)) * 0.12 : 0);
-      const hw = Math.max(3, Math.round(baseHalfW * flare + Math.sin(y * 0.22 - this.clock * 12)));
-      const cx = Math.round(fx + (wave1 + wave2) * 0.55);
+      const wave1 = Math.sin(y * 0.11 - this.clock * 14) * 5.5;
+      const wave2 = Math.cos(y * 0.065 - this.clock * 9.5) * 4.0;
+      const flare = 0.82 + v * 0.58 + (y > groundPy - 12 ? (12 - (groundPy - y)) * 0.05 : 0);
+      const hw = Math.max(
+        10,
+        Math.round(maxHalfW * flare + Math.sin(y * 0.16 - this.clock * 12) * 3)
+      );
+      const cx = Math.round(fx + (wave1 + wave2) * 0.6);
 
       // Outer billowing pitch-black shadow smoke & deep violet rim
       ctx.fillStyle = '#030308';
-      ctx.fillRect(cx - hw - 3, y, hw * 2 + 7, 1);
+      ctx.fillRect(cx - hw - 6, y, hw * 2 + 13, 1);
       ctx.fillStyle = (y + Math.floor(this.clock * 18)) % 3 === 0 ? '#4C1D95' : '#1E1B4B';
-      ctx.fillRect(cx - hw - 1, y, hw * 2 + 3, 1);
+      ctx.fillRect(cx - hw - 2, y, hw * 2 + 5, 1);
 
-      // Mid iridescent Dark-Fountain cyan / teal / cobalt ribbons
+      // Broad iridescent Dark-Fountain cobalt / teal / deep-cyan curtains
       ctx.fillStyle = (y + Math.floor(this.clock * 22)) % 4 < 2 ? '#0284C7' : '#0D9488';
-      ctx.fillRect(cx - hw + 1, y, Math.max(2, hw * 2 - 1), 1);
+      ctx.fillRect(cx - hw + 4, y, Math.max(4, hw * 2 - 7), 1);
 
-      const innerHw = Math.max(2, Math.round(hw * 0.55));
-      ctx.fillStyle = '#67E8F9';
+      const innerHw = Math.max(4, Math.round(hw * 0.62));
+      ctx.fillStyle = '#38BDF8';
       ctx.fillRect(cx - innerHw, y, innerHw * 2 + 1, 1);
 
+      const brightHw = Math.max(3, Math.round(hw * 0.44));
+      ctx.fillStyle = '#67E8F9';
+      ctx.fillRect(cx - brightHw, y, brightHw * 2 + 1, 1);
+
       // Blinding white Determination Fountain core!
-      const coreHw = openT > 0.4 ? Math.max(3, Math.round(hw * 0.48)) : Math.max(1, Math.round(hw * 0.28));
+      const coreRatio = age < 0.5 ? 0.34 : 0.26 * fountainAlpha;
+      const coreHw = Math.max(2, Math.round(hw * coreRatio));
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(cx - coreHw, y, coreHw * 2 + 1, 1);
     }
 
-    // 3. Rising white & black Fountain sparkles + ground fissure flare!
+    // 2. Massive ground fissure light-spill & rising Dark-Fountain sparkles!
+    const baseGlowHw = Math.round(maxHalfW * 0.92);
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(fx - 16, groundPy, 33, 2);
+    ctx.fillRect(fx - Math.round(baseGlowHw * 0.7), groundPy - 1, Math.round(baseGlowHw * 1.4), 2);
     ctx.fillStyle = '#67E8F9';
-    ctx.fillRect(fx - 22, groundPy + 1, 45, 1);
+    ctx.fillRect(fx - baseGlowHw, groundPy, baseGlowHw * 2, 1);
 
-    for (let i = 0; i < 18; i++) {
-      const u = ((this.clock * 0.55 + i * 0.17) % 1);
+    for (let i = 0; i < 36; i++) {
+      const u = (this.clock * 0.58 + i * 0.137) % 1;
       const py = Math.round(groundPy * (1 - u));
-      const spread = 12 + u * 26;
-      const px = Math.round(fx + Math.sin(this.clock * 3.5 + i * 2.3) * spread);
+      const spread = maxHalfW * (0.75 + u * 0.65);
+      const px = Math.round(fx + Math.sin(this.clock * 3.1 + i * 2.17) * spread);
+      const sz = i % 3 === 0 ? 3 : 2;
       ctx.fillStyle = i % 3 === 0 ? '#FFFFFF' : i % 3 === 1 ? '#67E8F9' : '#030308';
-      ctx.fillRect(px, py, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
+      ctx.fillRect(px, py, sz, sz);
     }
+
+    ctx.restore();
   }
 
   private drawShootingStar(

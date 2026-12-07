@@ -1112,23 +1112,44 @@ export class GameEngine {
     return true;
   }
 
+  public getTitanRiseProgress(): number {
+    if (!this.darkFountain.active) return 1;
+    const raw = (this.darkFountain.age - 1.05) / 1.35;
+    const t = Math.max(0, Math.min(1, raw));
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  public getDarkFountainFadeAlpha(): number {
+    if (!this.darkFountain.active) return 0;
+    const age = this.darkFountain.age;
+    if (age <= 1.15) return 1;
+    if (age >= 2.45) return 0;
+    return Math.pow(1 - (age - 1.15) / 1.3, 1.15);
+  }
+
   public openDarkFountainAndSpawnTitan(fountainX: number): void {
     this.groundCrack = null;
     this.bossOrbs = [];
     this.bossTimer = 0;
-    this.bossOrbCooldown = 2.2;
+    this.bossOrbCooldown = 3.1;
+
+    const centeredFountainX = Math.max(
+      Math.round(this.arena.width * 0.34),
+      Math.min(Math.round(this.arena.width * 0.66), Math.round(fountainX))
+    );
 
     this.darkFountain = {
       active: true,
-      x: fountainX,
+      x: centeredFountainX,
       y: this.arena.groundY,
       openTimer: 1.15,
       age: 0,
     };
 
     sound.playDarkFountainOpen();
-    this.shakeIntensity = 24;
-    this.spawnDeathExplosion(fountainX, this.arena.groundY - 12, '#ffffff', '#38bdf8', 36);
+    this.shakeIntensity = 26;
+    this.spawnDeathExplosion(centeredFountainX, this.arena.groundY - 16, '#ffffff', '#38bdf8', 42);
+    this.spawnTitanRoarShockwaves(centeredFountainX, this.arena.groundY - 36, 3, 0.04);
 
     // Titan HP scales directly with the stage you are currently on!
     const stage = this.state.stage;
@@ -1143,20 +1164,19 @@ export class GameEngine {
       Math.ceil(getMonsterBaseGold(baseHp, stage) * this.getGoldMultiplier() * 25)
     );
 
-    const scale = 1.38;
-    const r = this.arena.monsterRadius * scale;
-    const spawnY = Math.max(175, this.arena.groundY - r * 1.15);
+    const scale = 2.55;
+    const spawnY = Math.max(150, this.arena.groundY - 175);
 
     const titanUnit: MonsterInstance = {
-      name: 'THE ROARING TITAN',
-      epithet: `Stage ${stage} Dark Fountain Harbinger`,
+      name: 'The Titan',
+      epithet: `Stage ${stage} Harbinger of the Dark`,
       archetype: 'roaring_titan',
-      x: fountainX,
+      x: centeredFountainX,
       y: spawnY,
-      vx: (Math.random() < 0.5 ? -1 : 1) * 145,
-      vy: -60,
-      inAir: true,
-      jumpCooldown: 0.85,
+      vx: 0,
+      vy: 0,
+      inAir: false,
+      jumpCooldown: 1.2,
       crouchTimer: 0,
       usedMidAirHop: false,
       hp: titanMaxHp,
@@ -1177,8 +1197,8 @@ export class GameEngine {
       stunTimer: 0,
       recoilX: 0,
       recoilY: 0,
-      squash: -0.08,
-      spawnAnim: 0,
+      squash: 0,
+      spawnAnim: 1,
       armorStagesBroken: 0,
       wounds: [],
       weakSpot: null,
@@ -1186,14 +1206,13 @@ export class GameEngine {
 
     this.monsters = [titanUnit];
     this.fallbackMonster = titanUnit;
-    this.weakSpotCooldown = 0.8;
-    this.spawnTitanRoarShockwaves(fountainX, spawnY - 12, 4, 0.14);
+    this.weakSpotCooldown = 2.6;
 
     this.showBanner(
       'DARK FOUNTAIN OPENED',
-      'THE ROARING TITAN EMERGES',
-      '#ffffff',
-      2.8
+      'Darkness surges violently into the heavens...',
+      '#67e8f9',
+      1.4
     );
     this.markUiDirty();
   }
@@ -1519,6 +1538,7 @@ export class GameEngine {
     let bestDist = Infinity;
     for (const m of this.monsters) {
       if (m.hp <= 0) continue;
+      if (m.isRoaringTitan && y > this.arena.groundY + 12) continue;
       const reach = this.arena.monsterRadius * m.scale * 1.32 + extraPad;
       const d = Math.hypot(x - m.x, y - m.y);
       if (d <= reach && d < bestDist) {
@@ -1591,7 +1611,12 @@ export class GameEngine {
       const restY = this.arena.groundY - r * 0.75;
       m.vx = 0;
       m.crouchTimer = 0;
-      if (m.inAir || m.y < restY - 0.5) {
+      if (m.isRoaringTitan) {
+        m.inAir = false;
+        m.vy = 0;
+        m.stunTimer = 0.75;
+        m.squash = Math.max(m.squash, 0.05);
+      } else if (m.inAir || m.y < restY - 0.5) {
         m.inAir = true;
         m.stunTimer = 10;
         m.vy = Math.max(200, m.vy);
@@ -2221,18 +2246,21 @@ export class GameEngine {
       m.hitFlash = Math.max(m.hitFlash, flashDuration);
     }
     m.hurtTimer = isManualSlash ? 0.2 : 0;
-    const push = isManualSlash
-      ? isWeakSpot
-        ? 18
-        : isFinisher
-          ? 14
-          : isCrit
-            ? 11
-            : 6
-      : 3;
+    const push =
+      (isManualSlash
+        ? isWeakSpot
+          ? 18
+          : isFinisher
+            ? 14
+            : isCrit
+              ? 11
+              : 6
+        : 3) * (m.isRoaringTitan ? 0.45 : 1);
     m.recoilX = Math.cos(slashAngle) * push * 0.5 + (Math.random() - 0.5) * push;
     m.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.4 - (isManualSlash ? 3 : 1);
-    m.squash = isManualSlash ? (isWeakSpot ? 0.18 : isCrit ? 0.14 : 0.08) : 0.03;
+    m.squash =
+      (isManualSlash ? (isWeakSpot ? 0.18 : isCrit ? 0.14 : 0.08) : 0.03) *
+      (m.isRoaringTitan ? 0.28 : 1);
 
     if (isManualSlash) {
       if (isWeakSpot) {
@@ -2300,14 +2328,14 @@ export class GameEngine {
     this.spawnDeathExplosion(mx, my, '#ffe44d', m.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
 
-    // At 50% HP, the Roaring Titan unleashes a furious mid-fight Deltarune enrage shriek!
+    // At 50% HP, The Titan unleashes a furious mid-fight Deltarune enrage shriek!
     if (m.isRoaringTitan && m.armorStagesBroken === 2) {
       sound.playTitanScream(1.16, 0, 0.56);
       this.shakeIntensity = Math.max(this.shakeIntensity, 20);
-      this.spawnTitanRoarShockwaves(mx, my - 12, 3, 0);
+      this.spawnTitanRoarShockwaves(mx, Math.max(120, this.arena.groundY - 255), 3, 0);
       this.showBanner(
-        'THE ROARING TITAN SHRIEKS',
-        'Darkness surges violently from the Fountain',
+        'THE TITAN SHRIEKS',
+        'Darkness trembles across the horizon',
         '#38bdf8',
         2.0
       );
@@ -2395,13 +2423,13 @@ export class GameEngine {
       );
       this.state.relics += titanRelics;
       this.state.totalRelicsEarned += titanRelics;
-      this.spawnTitanRoarShockwaves(killX, killY - 10, 3, 0);
+      this.spawnTitanRoarShockwaves(killX, Math.max(120, this.arena.groundY - 250), 3, 0);
       sound.playTitanSeal();
       this.checkMilestones(false);
       this.spawnEncounter(false);
       this.showBanner(
         'DARK FOUNTAIN SEALED',
-        `The Roaring Titan Fell! +${formatNumber(titanRelics)} Boss Relics`,
+        `The Titan Fell! +${formatNumber(titanRelics)} Boss Relics`,
         '#aef7cf',
         2.8
       );
@@ -3099,6 +3127,29 @@ export class GameEngine {
   private updateMonsterJumpPhysics(m: MonsterInstance, dt: number): void {
     if (!m || m.hp <= 0) return;
 
+    // The Titan looms colossally behind the background horizon (only shoulders & head above groundY)!
+    if (m.isRoaringTitan) {
+      if (m.stunTimer > 0) {
+        m.stunTimer = Math.max(0, m.stunTimer - dt);
+      }
+      const rise = this.getTitanRiseProgress();
+      const swaySpan = Math.min(72, this.arena.width * 0.09);
+      const anchorX =
+        this.darkFountain.x * (1 - rise * 0.55) + this.arena.width * 0.5 * (rise * 0.55);
+      m.x = anchorX + Math.sin(Math.max(0, this.darkFountain.age - 1.1) * 0.72) * swaySpan * rise;
+      m.y =
+        this.arena.groundY -
+        175 +
+        (1 - rise) * 210 +
+        Math.sin(this.darkFountain.age * 1.65) * 6 * rise;
+      m.vx = 0;
+      m.vy = 0;
+      m.inAir = false;
+      m.recoilX *= 0.88;
+      m.recoilY *= 0.88;
+      return;
+    }
+
     const r = this.arena.monsterRadius * m.scale;
     const restY = this.arena.groundY - r * 0.75;
     const minX = Math.max(54, r * 0.92);
@@ -3349,10 +3400,28 @@ export class GameEngine {
   private spawnWeakSpot(): void {
     if (this.monsters.length === 0) return;
     const target = this.monsters[Math.floor(Math.random() * this.monsters.length)];
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 0.22 + Math.random() * 0.42;
     const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
     const baseR = target.isBoss ? (radarActive ? 26 : 22) : radarActive ? 17 : 14;
+    if (target.isRoaringTitan) {
+      // Weak spots on The Titan appear dead-center on its blazing Star-face or watching shoulder-eyes!
+      const spots = [
+        { ox: 0, oy: -0.22 },
+        { ox: -0.62, oy: 0.24 },
+        { ox: 0.62, oy: 0.24 },
+      ];
+      const pick = spots[Math.floor(Math.random() * spots.length)];
+      target.weakSpot = {
+        offsetX: pick.ox,
+        offsetY: pick.oy,
+        radius: baseR + 4,
+        life: 0,
+        maxLife: radarActive ? 4.8 : 3.8,
+        pulse: 0,
+      };
+      return;
+    }
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 0.22 + Math.random() * 0.42;
     target.weakSpot = {
       offsetX: Math.cos(angle) * dist,
       offsetY: Math.sin(angle) * dist * 0.85,
@@ -3396,8 +3465,16 @@ export class GameEngine {
       this.groundCrack.age += rawDt;
     }
     if (this.darkFountain.active) {
+      const prevAge = this.darkFountain.age;
       this.darkFountain.age += rawDt;
       this.darkFountain.openTimer = Math.max(0, this.darkFountain.openTimer - rawDt);
+      if (prevAge < 1.38 && this.darkFountain.age >= 1.38) {
+        const titan = this.monsters.find((m) => m.isRoaringTitan);
+        const rx = titan ? titan.x : this.darkFountain.x;
+        this.shakeIntensity = Math.max(this.shakeIntensity, 22);
+        this.spawnTitanRoarShockwaves(rx, Math.max(120, this.arena.groundY - 255), 4, 0);
+        this.showBanner('THE TITAN', 'Summoned from the Dark Fountain', '#ffffff', 2.4);
+      }
     }
     if (this.swingProgress < 1) {
       const swingDuration = this.swingIsFinisher ? 0.15 : 0.1;
@@ -3667,7 +3744,8 @@ export class GameEngine {
     if (
       this.monsters.length > 0 &&
       this.monsters[0].isBoss &&
-      (this.bossTimer > 1.5 || this.monsters[0].isRoaringTitan)
+      (this.bossTimer > 1.5 ||
+        (this.monsters[0].isRoaringTitan && this.darkFountain.age > 2.45))
     ) {
       this.bossOrbCooldown -= clampedDt;
       if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 2) {
@@ -3675,18 +3753,22 @@ export class GameEngine {
         this.bossOrbCooldown = boss.isRoaringTitan
           ? 2.1 + Math.random() * 1.0
           : 2.6 + Math.random() * 1.25;
-        const aimRight = boss.x < this.arena.width * 0.5;
+        const originX = boss.x;
+        const originY = boss.isRoaringTitan
+          ? Math.max(115, this.arena.groundY - 255)
+          : boss.y;
+        const aimRight = originX < this.arena.width * 0.5;
         const targetX = aimRight
           ? this.arena.width * (0.68 + Math.random() * 0.2)
           : this.arena.width * (0.12 + Math.random() * 0.2);
         const targetY = 165 + Math.random() * Math.max(60, this.arena.groundY - 235);
-        const dx = targetX - boss.x;
-        const dy = targetY - boss.y;
+        const dx = targetX - originX;
+        const dy = targetY - originY;
         const dist = Math.max(1, Math.hypot(dx, dy));
         const speed = 230 + Math.random() * 65;
         this.bossOrbs.push({
-          x: boss.x,
-          y: boss.y,
+          x: originX,
+          y: originY,
           vx: (dx / dist) * speed,
           vy: (dy / dist) * speed,
           radius: 17,

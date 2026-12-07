@@ -4,6 +4,7 @@ class SoundSynth {
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private titanScreamBuf: AudioBuffer | null = null;
+  private fountainShriekBuf: AudioBuffer | null = null;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bgm: HTMLAudioElement | null = null;
   private bgmDuckTimer: number | null = null;
@@ -782,46 +783,181 @@ class SoundSynth {
     src.start(startAt);
   }
 
+  private getFountainShriekBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.fountainShriekBuf) return this.fountainShriekBuf;
+
+    // Deltarune Chapter 4 Dark Fountain Emergence / Summoning Shriek:
+    // Piercing ascending supernatural siren + tritone/fifth choir dissonance +
+    // 37Hz digital ring-mod flutter + roaring pressurized geyser jet + 16-bit sample-hold shimmer!
+    const sr = ctx.sampleRate;
+    const dur = 2.1;
+    const len = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(1, len, sr);
+    const dry = new Float32Array(len);
+
+    let p1 = 0;
+    let p2 = 0;
+    let p3 = 0;
+    let p4 = 0;
+    let bp1Low = 0;
+    let bp1Band = 0;
+    let bp2Low = 0;
+    let bp2Band = 0;
+
+    const holdStep = Math.max(1, Math.round(sr / 14400));
+    let held = 0;
+    let rng = 0x5f3759df;
+
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+
+      // Rapid skyward geyser shriek sweep -> piercing trembling climax -> ethereal fade
+      let baseF: number;
+      if (t < 0.34) {
+        baseF = 215 * Math.pow(1260 / 215, Math.pow(t / 0.34, 0.72));
+      } else if (t < 1.35) {
+        const u = (t - 0.34) / 1.01;
+        baseF = 1260 + Math.sin(u * Math.PI * 0.85) * 240;
+      } else {
+        const u = Math.min(1, (t - 1.35) / 0.75);
+        baseF = 1410 * Math.pow(760 / 1410, u);
+      }
+
+      const vib = 1 + 0.028 * Math.sin(2 * Math.PI * 6.4 * t);
+      const ringFlutter = 1 + 0.085 * Math.sin(2 * Math.PI * 37.5 * t);
+      const f0 = baseF * vib * ringFlutter;
+
+      p1 = (p1 + f0 / sr) % 1;
+      p2 = (p2 + (f0 * 1.4142) / sr) % 1; // Tritone tension
+      p3 = (p3 + (f0 * 1.4983) / sr) % 1; // Shimmering fifth
+      p4 = (p4 + (f0 * 2.003) / sr) % 1; // High crystalline octave shriek
+
+      const oscMix =
+        (p1 * 2 - 1) * 0.85 +
+        (p2 < 0.42 ? 1 : -1) * 0.58 +
+        (p3 * 2 - 1) * 0.52 +
+        Math.sin(2 * Math.PI * p4) * 0.48;
+
+      rng ^= rng << 13;
+      rng ^= rng >>> 17;
+      rng ^= rng << 5;
+      const white = (rng & 0xffff) / 32768 - 1;
+
+      const ringAm = 0.74 + 0.26 * Math.sin(2 * Math.PI * 35.0 * t);
+      const excite = oscMix * ringAm + white * 0.62;
+
+      const fc1 = t < 0.36 ? 780 + (t / 0.36) * 1420 : 2200 - Math.min(900, (t - 0.36) * 520);
+      const fc2 = t < 0.36 ? 1650 + (t / 0.36) * 1850 : 3500 - Math.min(1300, (t - 0.36) * 760);
+
+      const f1 = Math.min(0.78, 2 * Math.sin((Math.PI * fc1) / sr));
+      bp1Low += f1 * bp1Band;
+      const hp1 = excite - bp1Low - 0.16 * bp1Band;
+      bp1Band += f1 * hp1;
+
+      const f2 = Math.min(0.84, 2 * Math.sin((Math.PI * fc2) / sr));
+      bp2Low += f2 * bp2Band;
+      const hp2 = excite - bp2Low - 0.14 * bp2Band;
+      bp2Band += f2 * hp2;
+
+      if (i % holdStep === 0) {
+        const driven = Math.tanh((bp1Band * 0.58 + bp2Band * 0.54 + oscMix * 0.18) * 1.95);
+        held = Math.round(driven * 32) / 32;
+      }
+
+      const env =
+        t < 0.03
+          ? t / 0.03
+          : t < 1.15
+            ? 1.0
+            : Math.pow(Math.max(0, 1 - (t - 1.15) / (dur - 1.15)), 1.45);
+
+      dry[i] = held * env;
+    }
+
+    const out = buf.getChannelData(0);
+    const d1 = Math.floor(sr * 0.14);
+    const d2 = Math.floor(sr * 0.28);
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) {
+      let v = dry[i];
+      if (i >= d1) v += dry[i - d1] * 0.38;
+      if (i >= d2) v += dry[i - d2] * 0.2;
+      out[i] = v;
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+    }
+    const norm = 0.9 / peak;
+    for (let i = 0; i < len; i++) {
+      out[i] *= norm;
+    }
+
+    this.fountainShriekBuf = buf;
+    return buf;
+  }
+
+  public playFountainSummonShriek(gainLevel = 0.64): void {
+    const ctx = this.ensureContext();
+    const dest = this.out();
+    if (!ctx || !dest) return;
+
+    const buf = this.getFountainShriekBuffer(ctx);
+    const startAt = ctx.currentTime + 0.02;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gainLevel, startAt);
+
+    src.connect(g);
+    g.connect(dest);
+    src.start(startAt);
+  }
+
   public playDarkFountainOpen(): void {
     const ctx = this.ensureContext();
     const dest = this.out();
     if (!ctx || !dest) return;
     const now = ctx.currentTime;
 
-    // Duck background music briefly so the Dark Fountain stab & Titan Scream hit with full force!
-    this.duckBgmBriefly(2550);
+    // Duck BGM across the entire Fountain Summoning Shriek -> Fountain Fade -> Titan Emergence Roar!
+    this.duckBgmBriefly(3950);
 
     // 1. Sharp Determination Dirk earth-stab impact
     this.scheduleImpactThud(ctx, now, 210, 26, 0.28, 0.45);
     this.scheduleNoiseSlice(ctx, now, 0.12, 1600, 5800, 620, 2.2, 0.32, true);
 
-    // 2. Deep surging Dark Fountain sub-bass roar (55Hz -> 82.4Hz)
-    for (const freq of [55, 82.41, 110]) {
+    // 2. Immediate Deltarune Chapter 4 Dark Fountain Summoning Shriek as the colossal Fountain erupts!
+    this.playFountainSummonShriek(0.66);
+
+    // 3. Deep surging Dark Fountain sub-bass geyser roar (swells & fades with the giant Fountain!)
+    for (const freq of [48, 72, 96]) {
       const osc = ctx.createOscillator();
-      osc.type = freq === 55 ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(freq * 0.96, now + 0.06);
-      osc.frequency.linearRampToValueAtTime(freq, now + 0.9);
+      osc.type = freq === 48 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq * 0.94, now + 0.04);
+      osc.frequency.linearRampToValueAtTime(freq * 1.06, now + 1.15);
+      osc.frequency.linearRampToValueAtTime(freq * 0.88, now + 2.35);
 
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(180, now + 0.06);
-      lp.frequency.exponentialRampToValueAtTime(920, now + 0.55);
-      lp.frequency.exponentialRampToValueAtTime(260, now + 1.35);
+      lp.frequency.setValueAtTime(180, now + 0.04);
+      lp.frequency.exponentialRampToValueAtTime(980, now + 0.65);
+      lp.frequency.exponentialRampToValueAtTime(210, now + 2.3);
 
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now + 0.06);
-      g.gain.linearRampToValueAtTime(freq === 55 ? 0.2 : 0.12, now + 0.32);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 1.4);
+      g.gain.setValueAtTime(0.0001, now + 0.04);
+      g.gain.linearRampToValueAtTime(freq === 48 ? 0.22 : 0.13, now + 0.34);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 2.35);
 
       osc.connect(lp);
       lp.connect(g);
       g.connect(dest);
-      osc.start(now + 0.06);
-      osc.stop(now + 1.45);
+      osc.start(now + 0.04);
+      osc.stop(now + 2.4);
     }
 
-    // 3. Unleash the Deltarune Chapter 4 / Lavos-style ROARING TITAN SCREAM as the Titan emerges!
-    this.playTitanScream(1.0, 0.14, 0.68);
+    // 4. As the massive Dark Fountain fades away (~1.38s), The Titan emerges behind the horizon with its deep roar!
+    this.playTitanScream(0.96, 1.38, 0.68);
   }
 
   public playTitanSeal(): void {

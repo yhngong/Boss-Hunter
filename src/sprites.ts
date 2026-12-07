@@ -1774,62 +1774,63 @@ function buildMonsterPixelGrid(
     }
 
     case 'roaring_titan': {
-      // Deltarune Titan: 6 sweeping stark black-and-white eldritch wings, twin Roaring horns,
-      // monolithic pitch-black shadow torso with white chiaroscuro rim, and blazing 4-pointed SAVE-Star face!
-      const wingLift = frame === 1 ? -2 : 1;
+      // Deltarune Titan Bestiary Bust (48x48): broad humanoid shoulders, muscular neck,
+      // sculpted humanoid head & jaw, temple head-wings, and blazing 4-pointed SAVE-Star face!
+      const wingLift = frame === 1 ? -1 : 0;
 
+      // Subtle monochrome back-wings framing behind shoulders
       for (const side of [-1, 1]) {
-        // Upper sweeping archangel/eldritch wings + hanging feather primaries
-        back.drawLine(cx + side * 6, 18, cx + side * 21, 7 + wingLift, '#FFFFFF', 3);
-        back.drawLine(cx + side * 7, 19, cx + side * 20, 9 + wingLift, '#090910', 2);
-        for (let f = 0; f < 3; f++) {
-          const fx = cx + side * (13 + f * 4);
-          const fy = 11 + f * -1 + wingLift;
-          back.fillRect(fx, fy, 2, 6 - f, f % 2 === 0 ? '#FFFFFF' : '#94A3B8');
-        }
-
-        // Middle broad monochrome wings
-        back.drawLine(cx + side * 7, 24, cx + side * 22, 21 - wingLift, '#FFFFFF', 3);
-        back.drawLine(cx + side * 8, 25, cx + side * 20, 23 - wingLift, '#090910', 2);
-
-        // Lower draped shadow-wings
-        back.drawLine(cx + side * 6, 29, cx + side * 18, 37 + wingLift, '#CBD5E1', 3);
-        back.drawLine(cx + side * 6, 30, cx + side * 16, 37 + wingLift, '#090910', 2);
+        back.drawLine(cx + side * 10, 24, cx + side * 21, 11 + wingLift, '#94A3B8', 2);
+        back.drawLine(cx + side * 11, 25, cx + side * 20, 13 + wingLift, '#05050A', 2);
+        back.drawLine(cx + side * 14, 31, cx + side * 23, 23 - wingLift, '#64748B', 2);
       }
       back.applyOutline();
 
-      // Monolithic pitch-black shoulders, torso & tapered Roaring darkness spire
-      body.fillEllipse(cx, 25 + bob, 11, 12, '#05050A', '#0B0D17');
-      body.fillEllipse(cx, 15 + bob, 8.5, 8.5, '#05050A', '#05050A');
-      // Tapered lower darkness pillar + flaking Titan Spawn motes
-      for (let ty = 34; ty <= 44; ty++) {
-        const halfW = Math.max(1, Math.round(((45 - ty) / 11) * 7));
-        body.fillRect(cx - halfW, ty + bob, halfW * 2 + 1, 1, '#05050A');
+      // Broad humanoid shoulders, traps, neck & upper chest poking up from bottom of frame
+      for (let y = 24; y <= 47; y++) {
+        let hw: number;
+        if (y < 29) {
+          hw = 4; // Neck
+        } else if (y < 35) {
+          hw = Math.round(4 + ((y - 29) / 6) * 14); // Trapezius slope
+        } else {
+          hw = Math.min(21, Math.round(18 + Math.sin(((y - 35) / 12) * Math.PI * 0.7) * 3)); // Deltoids
+        }
+        body.fillRect(cx - hw, y + bob, hw * 2 + 1, 1, '#040408');
+        body.set(cx - hw, y + bob, y < 38 ? '#FFFFFF' : '#CBD5E1');
+        body.set(cx + hw, y + bob, y < 38 ? '#FFFFFF' : '#CBD5E1');
       }
 
-      // Stark white chiaroscuro silhouette rim on head, horns & shoulders!
+      // Sculpted humanoid head & jaw (y = 8..24)
+      for (let y = 8; y <= 24; y++) {
+        const hw =
+          y < 13
+            ? Math.max(2, Math.round(Math.sqrt(1 - Math.pow((13 - y) / 5, 2)) * 6))
+            : y < 19
+              ? 6
+              : Math.max(2, Math.round(6 - ((y - 19) / 5) * 4));
+        body.fillRect(cx - hw, y + bob, hw * 2 + 1, 1, '#040408');
+        body.set(cx - hw, y + bob, '#FFFFFF');
+        body.set(cx + hw, y + bob, '#FFFFFF');
+      }
+      // Winged head-crests at temples
       for (const side of [-1, 1]) {
-        // Curved twin Roaring horns
-        body.drawLine(cx + side * 6, 10 + bob, cx + side * 9, 3 + bob, '#FFFFFF', 2);
-        body.set(cx + side * 10, 2 + bob, '#FFFFFF');
-        // Shoulder white rim-light
-        body.drawLine(cx + side * 8, 17 + bob, cx + side * 11, 24 + bob, '#FFFFFF', 1);
-        body.drawLine(cx + side * 11, 24 + bob, cx + side * 7, 35 + bob, '#CBD5E1', 1);
+        body.drawLine(cx + side * 6, 13 + bob, cx + side * 13, 6 + bob + wingLift, '#FFFFFF', 2);
+        body.drawLine(cx + side * 6, 16 + bob, cx + side * 12, 12 + bob + wingLift, '#CBD5E1', 1);
+        // Watching white shoulder eye
+        body.fillRect(cx + side * 12 - 1, 37 + bob, 3, 1, '#FFFFFF');
       }
       body.applyOutline();
 
-      // Iconic 4-Pointed White SAVE-Star blazing in the center of the Titan's pitch-black face!
+      // Blazing 4-Pointed SAVE-Star face shield
       const sy = 16 + bob;
-      // Outer cyan-silver star aura pixels
       front.fillRect(cx - 2, sy - 2, 5, 5, '#94A3B8');
-      // Long 4-pointed star beams (vertical & horizontal)
-      front.fillRect(cx, sy - 8, 1, 17, '#FFFFFF');
-      front.fillRect(cx - 8, sy, 17, 1, '#FFFFFF');
-      front.fillRect(cx - 1, sy - 4, 3, 9, '#FFFFFF');
-      front.fillRect(cx - 4, sy - 1, 9, 3, '#FFFFFF');
+      front.fillRect(cx, sy - 7, 1, 15, '#FFFFFF');
+      front.fillRect(cx - 7, sy, 15, 1, '#FFFFFF');
+      front.fillRect(cx - 1, sy - 3, 3, 7, '#FFFFFF');
+      front.fillRect(cx - 3, sy - 1, 7, 3, '#FFFFFF');
       if (isHurt) {
-        // Star splits open briefly into an abyssal hollow eye when slashed!
-        front.fillRect(cx - 1, sy - 1, 3, 3, '#05050A');
+        front.fillRect(cx - 1, sy - 1, 3, 3, '#040408');
         front.set(cx, sy, '#38BDF8');
       }
       break;
@@ -1915,6 +1916,235 @@ export function getMonsterPixelSprites(m: MonsterInstance): {
 }
 
 const bestiaryUrlCache = new Map<string, string>();
+
+// ============================================================================
+// COLOSSAL HORIZON TITAN UPPER-BODY BUST (216x144 NATIVE PIXEL-CANVAS SPRITE)
+// Giant humanoid head, neck, collarbones & broad deltoid shoulders poking out
+// from behind the background horizon!
+// ============================================================================
+
+function buildTitanColossusBust(frame: 0 | 1 | 'hurt'): HTMLCanvasElement {
+  const W = 216;
+  const H = 144;
+  const cx = Math.floor(W / 2); // 108
+  const isHurt = frame === 'hurt';
+  const breath = frame === 1 ? -1 : 0;
+  const wingLift = frame === 1 ? -2 : 0;
+
+  const base = new PixelGridBuffer(W, H);
+  const back = new PixelGridBuffer(W, H);
+  const body = new PixelGridBuffer(W, H);
+  const front = new PixelGridBuffer(W, H);
+
+  // 1. Subtle low-slung monochrome Titan wings tucked behind the massive humanoid shoulders
+  for (const side of [-1, 1]) {
+    // Upper outer halo-wing arch behind traps/deltoids
+    back.drawLine(cx + side * 34, 78 + breath, cx + side * 96, 46 + wingLift, '#CBD5E1', 3);
+    back.drawLine(cx + side * 36, 81 + breath, cx + side * 94, 50 + wingLift, '#05050A', 4);
+    for (let f = 0; f < 5; f++) {
+      const fx0 = cx + side * (50 + f * 10);
+      const fy0 = 68 - f * 4 + wingLift;
+      back.drawLine(fx0, fy0, fx0 + side * 4, fy0 + 22, f % 2 === 0 ? '#94A3B8' : '#475569', 2);
+      back.drawLine(fx0 + side * 2, fy0 + 2, fx0 + side * 5, fy0 + 22, '#05050A', 2);
+    }
+    // Lower sweeping wing-mantle behind outer deltoids
+    back.drawLine(cx + side * 66, 98 + breath, cx + side * 103, 82 - wingLift, '#94A3B8', 2);
+    back.drawLine(cx + side * 68, 101 + breath, cx + side * 101, 86 - wingLift, '#05050A', 3);
+  }
+  back.applyOutline('#020205');
+
+  // 2. Sculpted Muscular Humanoid Neck, Trapezius, Collarbone & Massive Broad Shoulders (y = 58..143)
+  for (let y = 58; y < H; y++) {
+    const yy = y + breath;
+    if (yy < 56 || yy >= H) continue;
+    let hw: number;
+    if (y < 73) {
+      // Muscular humanoid neck widening slightly into trapezius root
+      const u = (y - 58) / 15;
+      hw = Math.round(13 + u * 4);
+    } else if (y < 89) {
+      // Anatomical humanoid trapezius slope sweeping out to shoulder acromion!
+      const u = (y - 73) / 16;
+      hw = Math.round(17 + Math.pow(u, 0.82) * 51); // 17 -> 68
+    } else if (y < 114) {
+      // Broad rounded humanoid deltoid shoulder caps!
+      const u = (y - 89) / 25;
+      hw = Math.round(68 + Math.sin(u * Math.PI * 0.72) * 18); // swells to 86px half-width (172px = 516 CSS px!)
+    } else {
+      // Upper arm / deltoid base & broad torso sinking behind the horizon
+      const u = (y - 114) / 30;
+      hw = Math.round(83 + u * 3);
+    }
+
+    body.fillRect(cx - hw, yy, hw * 2 + 1, 1, '#040408');
+
+    // Subtle dark obsidian anatomical shading on deltoid caps
+    if (y >= 90 && y <= 116) {
+      const deltSpan = Math.max(4, Math.round(14 * Math.sin(((y - 90) / 26) * Math.PI)));
+      body.fillRect(cx - hw + 3, yy, deltSpan, 1, '#080B16');
+      body.fillRect(cx + hw - 2 - deltSpan, yy, deltSpan, 1, '#080B16');
+    }
+
+    // Stark white & silver chiaroscuro silhouette rim along neck, traps & broad shoulders!
+    const rimOuter = y < 116 ? '#FFFFFF' : '#CBD5E1';
+    const rimInner = y < 116 ? '#CBD5E1' : '#64748B';
+    body.set(cx - hw, yy, rimOuter);
+    body.set(cx - hw + 1, yy, y < 104 ? '#FFFFFF' : rimInner);
+    if (y >= 74 && y <= 96) {
+      body.set(cx - hw + 2, yy, '#94A3B8');
+      body.set(cx + hw - 2, yy, '#94A3B8');
+    }
+    body.set(cx + hw, yy, rimOuter);
+    body.set(cx + hw - 1, yy, y < 104 ? '#FFFFFF' : rimInner);
+
+    // Distinct humanoid deltopectoral / armpit separation groove where upper arms meet chest!
+    if (y >= 112) {
+      const armSeam = 54 + Math.floor((y - 112) * 0.15);
+      for (const side of [-1, 1]) {
+        body.set(cx + side * armSeam, yy, '#475569');
+        body.set(cx + side * (armSeam + 1), yy, '#020204');
+        body.set(cx + side * (armSeam + 2), yy, '#020204');
+        if (y < 128) {
+          body.set(cx + side * (armSeam - 1), yy, '#94A3B8');
+        }
+      }
+    }
+  }
+
+  // Sculpted humanoid clavicles (collarbones), sternal notch & neck tendons!
+  for (const side of [-1, 1]) {
+    // Sternocleidomastoid neck tendon lines
+    body.drawLine(cx + side * 12, 63 + breath, cx + side * 5, 86 + breath, '#64748B', 1);
+    // Sweeping humanoid collarbone ridge from throat hollow out to shoulder cap
+    body.drawLine(cx + side * 5, 88 + breath, cx + side * 28, 85 + breath, '#CBD5E1', 2);
+    body.drawLine(cx + side * 28, 85 + breath, cx + side * 54, 88 + breath, '#94A3B8', 1);
+    // Sternal chest centerline hint
+    body.drawLine(cx + side * 2, 93 + breath, cx + side * 2, 126 + breath, '#1E293B', 1);
+  }
+
+  // Watching white Deltarune Titan eyes embedded across both massive shoulders!
+  for (const side of [-1, 1]) {
+    const e1x = cx + side * 44;
+    const e1y = 103 + breath;
+    body.fillRect(e1x - 4, e1y, 9, 1, '#CBD5E1');
+    body.fillRect(e1x - 3, e1y - 1, 7, 3, '#FFFFFF');
+    body.fillRect(e1x - 1, e1y - 1, 2, 3, '#040408');
+
+    const e2x = cx + side * 68;
+    const e2y = 110 + breath;
+    if (frame === 1 && !isHurt) {
+      // Outer shoulder-eye blinks ominously on alternate breath frame
+      body.fillRect(e2x - 3, e2y, 7, 1, '#94A3B8');
+    } else {
+      body.fillRect(e2x - 3, e2y, 7, 1, '#CBD5E1');
+      body.fillRect(e2x - 2, e2y - 1, 5, 3, '#FFFFFF');
+      body.set(e2x, e2y, '#040408');
+    }
+  }
+
+  // 3. Sculpted Proportional Humanoid Head, Cranium, Cheekbones & Jawline (y = 14..67)
+  for (let y = 14; y <= 67; y++) {
+    const yy = y + breath;
+    let hw: number;
+    if (y < 31) {
+      // Rounded human cranium dome
+      const u = (31 - y) / 17;
+      hw = Math.max(4, Math.round(Math.sqrt(Math.max(0, 1 - u * u)) * 21));
+    } else if (y < 46) {
+      // Temples & cheekbones
+      hw = 21;
+    } else if (y < 61) {
+      // Tapered angular humanoid jaw
+      const u = (y - 46) / 15;
+      hw = Math.round(21 - u * 12); // 21 -> 9
+    } else {
+      // Sculpted human chin
+      const u = (y - 61) / 6;
+      hw = Math.max(3, Math.round(9 * (1 - u * 0.72)));
+    }
+
+    body.fillRect(cx - hw, yy, hw * 2 + 1, 1, '#040408');
+    // Stark 2px white rim-light framing the entire humanoid skull & jawline!
+    const jawCol = y > 54 ? '#CBD5E1' : '#FFFFFF';
+    body.set(cx - hw, yy, jawCol);
+    body.set(cx + hw, yy, jawCol);
+    if (y <= 56) {
+      body.set(cx - hw + 1, yy, y < 22 ? '#FFFFFF' : '#94A3B8');
+      body.set(cx + hw - 1, yy, y < 22 ? '#FFFFFF' : '#94A3B8');
+    }
+  }
+  // Top cranium & chin highlight seal
+  body.fillRect(cx - 6, 14 + breath, 13, 2, '#FFFFFF');
+  body.fillRect(cx - 4, 66 + breath, 9, 2, '#CBD5E1');
+
+  // Winged Temple Head-Crests framing the humanoid head (like Deltarune Chapter 4 Titan!)
+  for (const side of [-1, 1]) {
+    body.drawLine(cx + side * 20, 30 + breath, cx + side * 44, 12 + breath + wingLift, '#FFFFFF', 2);
+    body.drawLine(cx + side * 21, 33 + breath, cx + side * 42, 16 + breath + wingLift, '#040408', 2);
+    body.drawLine(cx + side * 21, 36 + breath, cx + side * 46, 24 + breath + wingLift, '#CBD5E1', 2);
+    body.drawLine(cx + side * 21, 39 + breath, cx + side * 43, 28 + breath + wingLift, '#040408', 2);
+    body.drawLine(cx + side * 20, 42 + breath, cx + side * 39, 36 + breath + wingLift, '#94A3B8', 2);
+  }
+
+  body.applyOutline('#020205');
+
+  // 4. Iconic Blazing 4-Pointed White SAVE-Star Face Shield centered on the humanoid face!
+  const sy = 41 + breath;
+  // Subtle silver-cyan outer glow cross
+  for (let r = -9; r <= 9; r++) {
+    for (let c = -9; c <= 9; c++) {
+      const manhattan = Math.abs(r) + Math.abs(c);
+      if (manhattan <= 10 && manhattan >= 8) {
+        front.set(cx + c, sy + r, '#94A3B8');
+      } else if (manhattan < 8) {
+        front.set(cx + c, sy + r, '#FFFFFF');
+      }
+    }
+  }
+  // Long razor-sharp vertical & horizontal 4-pointed star spikes
+  front.fillRect(cx - 1, sy - 21, 3, 43, '#FFFFFF');
+  front.fillRect(cx, sy - 27, 1, 55, '#FFFFFF');
+  front.fillRect(cx - 21, sy - 1, 43, 3, '#FFFFFF');
+  front.fillRect(cx - 27, sy, 55, 1, '#FFFFFF');
+  // Tapered star-beam shoulders
+  front.fillRect(cx - 2, sy - 13, 5, 27, '#FFFFFF');
+  front.fillRect(cx - 13, sy - 2, 27, 5, '#FFFFFF');
+
+  if (isHurt) {
+    // When slashed, the Star-shield splits open in the center to expose a piercing Dark-World eye!
+    front.fillRect(cx - 4, sy - 2, 9, 5, '#040408');
+    front.fillRect(cx - 1, sy - 2, 3, 5, '#38BDF8');
+    front.set(cx, sy, '#FFFFFF');
+  }
+
+  base.mergeFrom(back);
+  base.mergeFrom(body);
+  base.mergeFrom(front);
+  return base.toCanvas();
+}
+
+let titanColossusCache: {
+  frames: [HTMLCanvasElement, HTMLCanvasElement];
+  hurt: HTMLCanvasElement;
+  flash: [HTMLCanvasElement, HTMLCanvasElement];
+} | null = null;
+
+export function getTitanColossusSprites(): {
+  frames: [HTMLCanvasElement, HTMLCanvasElement];
+  hurt: HTMLCanvasElement;
+  flash: [HTMLCanvasElement, HTMLCanvasElement];
+} {
+  if (titanColossusCache) return titanColossusCache;
+  const f0 = buildTitanColossusBust(0);
+  const f1 = buildTitanColossusBust(1);
+  const hurt = buildTitanColossusBust('hurt');
+  titanColossusCache = {
+    frames: [f0, f1],
+    hurt,
+    flash: [makeFlashSprite(f0), makeFlashSprite(f1)],
+  };
+  return titanColossusCache;
+}
 
 export function getBestiaryPortraitDataUrl(
   archetype: BossArchetype,

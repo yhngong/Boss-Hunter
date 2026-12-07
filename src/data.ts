@@ -872,7 +872,7 @@ const ARCHETYPE_NAMES: Record<
   },
   roaring_titan: {
     wardens: ['Titan Spawn'],
-    bosses: ['THE ROARING TITAN'],
+    bosses: ['The Titan'],
     epithets: ['Harbinger of the Dark Fountain'],
     colors: [['#07070d', '#cbd5e1', '#ffffff']],
   },

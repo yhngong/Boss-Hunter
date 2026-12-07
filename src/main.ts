@@ -1460,7 +1460,7 @@ function openStatsModal(section: 'milestones' | 'bestiary' = 'milestones'): void
         <div class="bestiary-card discovered">
           <img class="bestiary-portrait" src="${getBestiaryPortraitDataUrl('roaring_titan', '#05050a', '#cbd5e1', '#ffffff')}" alt="" />
           <div class="bestiary-meta">
-            <div class="bestiary-title">THE ROARING TITAN</div>
+            <div class="bestiary-title">The Titan</div>
             <div class="bestiary-sub">Dark Fountain / ${formatNumber(titanKills)} Banished</div>
             <div class="bestiary-tier tier-3">SECRET ANOMALY</div>
           </div>

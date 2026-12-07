@@ -22,6 +22,7 @@ import {
   getPixelUiIconUrl,
   getSpiritPixelIconUrl,
   getSwordPreviewDataUrl,
+  getTitanIdleWebpUrl,
 } from './sprites';
 import { BuyMode, SkillId, TabId } from './types';
 
@@ -1458,7 +1459,7 @@ function openStatsModal(section: 'milestones' | 'bestiary' = 'milestones'): void
       titanKills > 0
         ? `
         <div class="bestiary-card discovered">
-          <img class="bestiary-portrait" src="${getBestiaryPortraitDataUrl('roaring_titan', '#05050a', '#cbd5e1', '#ffffff')}" alt="" />
+          <img class="bestiary-portrait" src="${getTitanIdleWebpUrl()}" alt="" />
           <div class="bestiary-meta">
             <div class="bestiary-title">The Titan</div>
             <div class="bestiary-sub">Dark Fountain / ${formatNumber(titanKills)} Banished</div>

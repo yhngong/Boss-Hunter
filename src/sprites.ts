@@ -2146,6 +2146,171 @@ export function getTitanColossusSprites(): {
   return titanColossusCache;
 }
 
+// ============================================================================
+// AUTHENTIC ANIMATED Titan_Battle_Idle.webp LOADER (7 FRAMES @ 160ms/FRAME)
+// ============================================================================
+
+const TITAN_WEBP_W = 296; // Exact 1x pixel grid of 592x396 Titan_Battle_Idle.webp!
+const TITAN_WEBP_H = 198;
+
+let titanWebpInitStarted = false;
+let titanWebpFrames: HTMLCanvasElement[] = [];
+let titanWebpFlashFrames: HTMLCanvasElement[] = [];
+let titanWebpFrameDurationsSec: number[] = [];
+let titanWebpTotalDurationSec = 0;
+
+let titanFallbackImg: HTMLImageElement | null = null;
+let titanFallbackReady = false;
+let titanFallbackCanvas: HTMLCanvasElement | null = null;
+let titanFallbackFlashCanvas: HTMLCanvasElement | null = null;
+
+export function getTitanIdleWebpUrl(): string {
+  const baseUrl =
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  return `${baseUrl}Titan_Battle_Idle.webp`;
+}
+
+function ensureTitanIdleWebpLoaded(): void {
+  if (titanWebpInitStarted || typeof window === 'undefined') return;
+  titanWebpInitStarted = true;
+
+  const url = getTitanIdleWebpUrl();
+  const ImgDecoder = (
+    window as unknown as {
+      ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
+        tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } };
+        decode: (opts: { frameIndex: number }) => Promise<{
+          image: CanvasImageSource & { duration?: number; close: () => void };
+        }>;
+        close?: () => void;
+      };
+    }
+  ).ImageDecoder;
+
+  if (ImgDecoder) {
+    void (async () => {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const buf = await resp.arrayBuffer();
+        const decoder = new ImgDecoder({ data: buf, type: 'image/webp' });
+        await decoder.tracks.ready;
+        const count = Math.max(1, decoder.tracks.selectedTrack?.frameCount ?? 7);
+
+        const decodedFrames: HTMLCanvasElement[] = [];
+        const decodedFlashes: HTMLCanvasElement[] = [];
+        const durations: number[] = [];
+        let totalSec = 0;
+
+        for (let i = 0; i < count; i++) {
+          const { image } = await decoder.decode({ frameIndex: i });
+          const c = makePixelCanvas(TITAN_WEBP_W, TITAN_WEBP_H);
+          const ctx = c.getContext('2d')!;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(image, 0, 0, TITAN_WEBP_W, TITAN_WEBP_H);
+          const durSec = image.duration && image.duration > 0 ? image.duration / 1_000_000 : 0.16;
+          image.close();
+
+          decodedFrames.push(c);
+          decodedFlashes.push(makeFlashSprite(c, '#FFFFFF'));
+          durations.push(durSec);
+          totalSec += durSec;
+        }
+        decoder.close?.();
+
+        if (decodedFrames.length > 0) {
+          titanWebpFrames = decodedFrames;
+          titanWebpFlashFrames = decodedFlashes;
+          titanWebpFrameDurationsSec = durations;
+          titanWebpTotalDurationSec = totalSec > 0 ? totalSec : decodedFrames.length * 0.16;
+          return;
+        }
+      } catch {
+        // Fall back to live HTMLImageElement animated WebP below if ImageDecoder fails
+      }
+      setupFallbackDomWebp(url);
+    })();
+  } else {
+    setupFallbackDomWebp(url);
+  }
+}
+
+function setupFallbackDomWebp(url: string): void {
+  if (titanFallbackImg || typeof document === 'undefined') return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.style.position = 'fixed';
+  img.style.left = '-16px';
+  img.style.top = '-16px';
+  img.style.width = '1px';
+  img.style.height = '1px';
+  img.style.opacity = '0.001';
+  img.style.pointerEvents = 'none';
+  img.onload = () => {
+    titanFallbackReady = true;
+  };
+  img.src = url;
+  document.body?.appendChild(img);
+  titanFallbackImg = img;
+}
+
+if (typeof window !== 'undefined') {
+  ensureTitanIdleWebpLoaded();
+}
+
+export function getTitanBattleIdleSprite(
+  clockSec: number,
+  isFlashing: boolean,
+  isFrozen = false
+): HTMLCanvasElement {
+  ensureTitanIdleWebpLoaded();
+
+  if (titanWebpFrames.length > 0) {
+    let idx = 0;
+    if (!isFrozen && titanWebpTotalDurationSec > 0) {
+      const t = ((clockSec % titanWebpTotalDurationSec) + titanWebpTotalDurationSec) % titanWebpTotalDurationSec;
+      let acc = 0;
+      for (let i = 0; i < titanWebpFrameDurationsSec.length; i++) {
+        acc += titanWebpFrameDurationsSec[i];
+        if (t < acc) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    return isFlashing ? titanWebpFlashFrames[idx] : titanWebpFrames[idx];
+  }
+
+  if (titanFallbackReady && titanFallbackImg) {
+    if (!titanFallbackCanvas) {
+      titanFallbackCanvas = makePixelCanvas(TITAN_WEBP_W, TITAN_WEBP_H);
+    }
+    const cctx = titanFallbackCanvas.getContext('2d')!;
+    cctx.imageSmoothingEnabled = false;
+    cctx.clearRect(0, 0, TITAN_WEBP_W, TITAN_WEBP_H);
+    cctx.drawImage(titanFallbackImg, 0, 0, TITAN_WEBP_W, TITAN_WEBP_H);
+
+    if (!isFlashing) return titanFallbackCanvas;
+
+    if (!titanFallbackFlashCanvas) {
+      titanFallbackFlashCanvas = makePixelCanvas(TITAN_WEBP_W, TITAN_WEBP_H);
+    }
+    const fctx = titanFallbackFlashCanvas.getContext('2d')!;
+    fctx.imageSmoothingEnabled = false;
+    fctx.clearRect(0, 0, TITAN_WEBP_W, TITAN_WEBP_H);
+    fctx.drawImage(titanFallbackCanvas, 0, 0);
+    fctx.globalCompositeOperation = 'source-in';
+    fctx.fillStyle = '#FFFFFF';
+    fctx.fillRect(0, 0, TITAN_WEBP_W, TITAN_WEBP_H);
+    fctx.globalCompositeOperation = 'source-over';
+    return titanFallbackFlashCanvas;
+  }
+
+  // Synchronous fallback before async WebP decode completes
+  const fallback = getTitanColossusSprites();
+  return isFlashing ? fallback.flash[0] : fallback.frames[0];
+}
+
 export function getBestiaryPortraitDataUrl(
   archetype: BossArchetype,
   primaryColor: string,

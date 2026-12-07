@@ -3,7 +3,7 @@ import { GameEngine } from './engine';
 import {
   getMonsterPixelSprites,
   getSwordPixelSprite,
-  getTitanColossusSprites,
+  getTitanBattleIdleSprite,
 } from './sprites';
 import {
   BossOrb,
@@ -333,6 +333,7 @@ export class GameRenderer {
         ctx,
         Math.round(ghost.x / PIXEL_SCALE),
         groundPy,
+        stagePw,
         ghost.progress,
         ghost.slashAngle
       );
@@ -340,7 +341,7 @@ export class GameRenderer {
 
     for (const m of this.engine.monsters) {
       if (!m || m.hp <= 0 || !m.isRoaringTitan) continue;
-      this.drawBackgroundHorizonTitan(ctx, m, groundPy);
+      this.drawBackgroundHorizonTitan(ctx, m, groundPy, stagePw);
     }
 
     if (fountainActive) {
@@ -762,30 +763,26 @@ export class GameRenderer {
   private drawBackgroundHorizonTitan(
     ctx: CanvasRenderingContext2D,
     m: MonsterInstance,
-    groundPy: number
+    groundPy: number,
+    stagePw: number
   ): void {
     const rise = this.engine.getTitanRiseProgress();
     if (rise <= 0.005) return;
 
-    const pack = getTitanColossusSprites();
-    const frame: 0 | 1 =
-      m.stunTimer > 0 ? 0 : Math.floor((this.clock + m.seed * 0.07) * 1.85) % 2 === 0 ? 0 : 1;
-    const sprite =
-      m.hitFlash > 0
-        ? pack.flash[frame]
-        : m.hurtTimer > 0
-          ? pack.hurt
-          : pack.frames[frame];
+    const sprite = getTitanBattleIdleSprite(this.clock, m.hitFlash > 0, m.stunTimer > 0);
 
-    const fitScale = Math.min(1.06, Math.max(0.7, (groundPy - 40) / 136));
+    const fitScale = Math.min(
+      1,
+      Math.max(0.55, Math.min((stagePw - 8) / sprite.width, (groundPy - 24) / sprite.height))
+    );
     const drawW = Math.round(sprite.width * fitScale * (1 + m.squash));
     const drawH = Math.round(sprite.height * fitScale * (1 - m.squash * 0.6));
 
     const cx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
-    const bobPy = Math.round(Math.sin(this.clock * 1.65) * 2);
+    const bobPy = Math.round(Math.sin(this.clock * 1.65) * 1.5);
     const recoilPy = Math.round((m.recoilY * 0.5) / PIXEL_SCALE);
-    // Anchor bottom 18 sprite rows below groundPy so ONLY broad shoulders & head poke out above ground!
-    const risenBottomPy = groundPy + Math.round(18 * fitScale) + bobPy + recoilPy;
+    // Anchor flat-cut shoulders 5 rows below groundPy so Titan_Battle_Idle.webp emerges seamlessly behind the horizon!
+    const risenBottomPy = groundPy + Math.round(5 * fitScale) + bobPy + recoilPy;
     const hiddenOffsetPy = Math.round((1 - rise) * (drawH + 6));
     const bottomPy = risenBottomPy + hiddenOffsetPy;
 
@@ -799,17 +796,20 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     cx: number,
     groundPy: number,
+    stagePw: number,
     progress: number,
     slashAngle: number
   ): void {
     if (progress > 0.78 && Math.floor(progress * 24) % 2 === 0) return;
-    const pack = getTitanColossusSprites();
-    const sprite = progress < 0.22 ? pack.flash[0] : pack.frames[0];
-    const fitScale = Math.min(1.06, Math.max(0.7, (groundPy - 40) / 136));
+    const sprite = getTitanBattleIdleSprite(this.clock, progress < 0.22, true);
+    const fitScale = Math.min(
+      1,
+      Math.max(0.55, Math.min((stagePw - 8) / sprite.width, (groundPy - 24) / sprite.height))
+    );
     const drawW = Math.round(sprite.width * fitScale);
     const drawH = Math.round(sprite.height * fitScale);
-    const sinkPy = Math.round(progress * 38);
-    const bottomPy = groundPy + Math.round(18 * fitScale) + sinkPy;
+    const sinkPy = Math.round(progress * 42);
+    const bottomPy = groundPy + Math.round(5 * fitScale) + sinkPy;
     const topPy = bottomPy - drawH;
     const sep = Math.round(progress * 22);
     const nx = Math.round(-Math.sin(slashAngle) * sep);

@@ -2654,8 +2654,8 @@ export class GameEngine {
     radialBurst = false
   ): void {
     const maxOrbs = 26;
-    const starY = Math.max(115, this.arena.groundY - 245);
-    const shoulderY = Math.max(150, this.arena.groundY - 108);
+    const starY = Math.max(115, this.arena.groundY - 205);
+    const shoulderY = Math.max(150, this.arena.groundY - 88);
     const shoulderSpan = Math.min(148, this.arena.width * 0.16);
     const origins = [
       { x: boss.x, y: starY },
@@ -2730,7 +2730,7 @@ export class GameEngine {
     if (m.isRoaringTitan && m.armorStagesBroken === 2) {
       sound.playTitanScream(1.16, 0, 0.56);
       this.shakeIntensity = Math.max(this.shakeIntensity, 20);
-      this.spawnTitanRoarShockwaves(mx, Math.max(120, this.arena.groundY - 255), 3, 0);
+      this.spawnTitanRoarShockwaves(mx, Math.max(120, this.arena.groundY - 205), 3, 0);
       this.showBanner(
         'THE TITAN SHRIEKS',
         'Darkness trembles across the horizon',
@@ -3802,11 +3802,11 @@ export class GameEngine {
     const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
     const baseR = target.isBoss ? (radarActive ? 26 : 22) : radarActive ? 17 : 14;
     if (target.isRoaringTitan) {
-      // Weak spots on The Titan appear dead-center on its blazing Star-face or watching shoulder-eyes!
+      // Weak spots on The Titan appear dead-center on Titan_Battle_Idle.webp's blazing Star-face or wings/shoulders!
       const spots = [
-        { ox: 0, oy: -0.36 },
-        { ox: -0.95, oy: 0.36 },
-        { ox: 0.95, oy: 0.36 },
+        { ox: -0.04, oy: -0.14 },
+        { ox: -0.78, oy: 0.16 },
+        { ox: 0.68, oy: 0.06 },
       ];
       const pick = spots[Math.floor(Math.random() * spots.length)];
       target.weakSpot = {
@@ -3871,7 +3871,7 @@ export class GameEngine {
         const titan = this.monsters.find((m) => m.isRoaringTitan);
         const rx = titan ? titan.x : this.darkFountain.x;
         this.shakeIntensity = Math.max(this.shakeIntensity, 22);
-        this.spawnTitanRoarShockwaves(rx, Math.max(120, this.arena.groundY - 255), 4, 0);
+        this.spawnTitanRoarShockwaves(rx, Math.max(120, this.arena.groundY - 205), 4, 0);
         this.showBanner('THE TITAN', 'Summoned from the Dark Fountain', '#ffffff', 2.4);
       }
     }

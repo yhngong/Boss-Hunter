@@ -44,6 +44,7 @@ import {
   SkyCacheMeteor,
   SlashArc,
   SpiritBladeDef,
+  StardustGuardianState,
   SwordSkinDef,
   ZenithBoomerangWave,
 } from './types';
@@ -103,6 +104,18 @@ export class GameEngine {
   public ambientParticles: Particle[] = [];
   public bossOrbs: BossOrb[] = [];
   public zenithWaves: ZenithBoomerangWave[] = [];
+  public stardustGuardian: StardustGuardianState = {
+    active: false,
+    x: 380,
+    y: 260,
+    facingDir: 1,
+    mode: 'guard',
+    punchCooldown: 0,
+    punchCount: 0,
+    spawnAlpha: 0,
+    afterimages: [],
+    fists: [],
+  };
   public skyMeteors: SkyCacheMeteor[] = [];
   public lightningBolts: LightningBolt[] = [];
   public groundCrack: GroundCrackState | null = null;
@@ -2543,6 +2556,232 @@ export class GameEngine {
     }
   }
 
+  private updateStardustGuardian(dt: number): void {
+    const g = this.stardustGuardian;
+    const shouldBeActive = this.state.equippedSwordId === 'zenith';
+
+    if (!shouldBeActive) {
+      if (g.active) {
+        this.spawnHitParticles(g.x, g.y, '#38bdf8', 8);
+        g.active = false;
+        g.spawnAlpha = 0;
+        g.fists = [];
+        g.afterimages = [];
+      }
+      return;
+    }
+
+    if (!g.active) {
+      g.active = true;
+      g.x = Math.max(54, Math.min(this.arena.width - 54, this.cursorX - 52));
+      g.y = Math.max(82, Math.min(this.arena.groundY - 56, this.cursorY - 28));
+      g.facingDir = 1;
+      g.mode = 'guard';
+      g.punchCooldown = 0.08;
+      g.punchCount = 0;
+      g.spawnAlpha = 0.1;
+      g.fists = [];
+      g.afterimages = [];
+      this.spawnHitParticles(g.x, g.y, '#fde047', 10);
+    }
+
+    g.spawnAlpha = Math.min(1, g.spawnAlpha + dt * 4.2);
+
+    // Age & prune dash afterimages
+    for (let i = g.afterimages.length - 1; i >= 0; i--) {
+      g.afterimages[i].age += dt;
+      if (g.afterimages[i].age >= 0.18) {
+        g.afterimages.splice(i, 1);
+      }
+    }
+
+    // Age & move flying ORA-ORA energy fists
+    for (let i = g.fists.length - 1; i >= 0; i--) {
+      const f = g.fists[i];
+      f.life += dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      if (f.life >= f.maxLife) {
+        g.fists.splice(i, 1);
+      }
+    }
+
+    // Find live enemies (wait for The Titan to start rising before rushing it!)
+    const candidates = this.monsters.filter(
+      (m) => m && m.hp > 0 && (!m.isRoaringTitan || this.getTitanRiseProgress() > 0.12)
+    );
+
+    const refX =
+      this.cursorVisible && this.cursorX <= this.arena.width
+        ? this.cursorX
+        : this.arena.width * 0.5;
+    const refY =
+      this.cursorVisible && this.cursorX <= this.arena.width
+        ? this.cursorY
+        : this.arena.groundY - 140;
+
+    let target: MonsterInstance | null = null;
+    let bestDist = Infinity;
+    for (const m of candidates) {
+      const d = Math.hypot(m.x - refX, m.y - refY);
+      if (d < bestDist) {
+        bestDist = d;
+        target = m;
+      }
+    }
+
+    const bob = Math.sin(performance.now() * 0.0045) * 8;
+    const prevX = g.x;
+    const prevY = g.y;
+
+    if (!target) {
+      // Hover majestically behind & slightly above your Zenith sword cursor with arms crossed!
+      g.mode = 'guard';
+      const guardX = Math.max(52, Math.min(this.arena.width - 52, refX - 54));
+      const guardY = Math.max(78, Math.min(this.arena.groundY - 56, refY - 30 + bob));
+      const lerp = Math.min(1, dt * 8.5);
+      g.x += (guardX - g.x) * lerp;
+      g.y += (guardY - g.y) * lerp;
+      if (Math.abs(refX - g.x) > 12) {
+        g.facingDir = refX >= g.x ? 1 : -1;
+      }
+      return;
+    }
+
+    // Choose combat flank side beside the target enemy without clipping into arena edges
+    const standoff =
+      this.arena.monsterRadius * target.scale * (target.isRoaringTitan ? 0.58 : 0.76) + 46;
+    let flankSide = g.x <= target.x ? -1 : 1;
+    if (target.x - standoff < 52) flankSide = 1;
+    else if (target.x + standoff > this.arena.width - 52) flankSide = -1;
+
+    const targetCenterY = target.isRoaringTitan ? this.arena.groundY - 175 : target.y;
+    const goalX = Math.max(48, Math.min(this.arena.width - 48, target.x + flankSide * standoff));
+    const goalY = Math.max(74, Math.min(this.arena.groundY - 54, targetCenterY - 8 + bob));
+
+    const distToGoal = Math.hypot(goalX - g.x, goalY - g.y);
+    const rushLerp = Math.min(1, dt * 12.5);
+    g.x += (goalX - g.x) * rushLerp;
+    g.y += (goalY - g.y) * rushLerp;
+    g.facingDir = target.x >= g.x ? 1 : -1;
+
+    const stepMoved = Math.hypot(g.x - prevX, g.y - prevY);
+    if (stepMoved > 5.5 && g.afterimages.length < 4) {
+      g.afterimages.push({
+        x: prevX,
+        y: prevY,
+        facingDir: g.facingDir,
+        isBarrage: distToGoal < 75,
+        age: 0,
+      });
+    }
+
+    if (distToGoal > 78) {
+      g.mode = 'rush';
+      return;
+    }
+
+    // Within Stand range: unleash Terraria 1.4 rapid-fire ORA-ORA Stardust Punch Barrage!
+    g.mode = 'barrage';
+    g.punchCooldown -= dt;
+    if (g.punchCooldown <= 0) {
+      g.punchCooldown = 0.085;
+      g.punchCount += 1;
+
+      const aimX = target.x;
+      const aimY = targetCenterY + (Math.random() - 0.5) * 32;
+      const baseAng = Math.atan2(aimY - g.y, aimX - g.x);
+
+      // Spawn 2 translucent streaking astral fists per barrage tick!
+      for (let k = 0; k < 2; k++) {
+        if (g.fists.length >= 14) {
+          g.fists.shift();
+        }
+        const spreadY = (k === 0 ? -1 : 1) * (6 + Math.random() * 14);
+        const startFx = g.x + g.facingDir * 18;
+        const startFy = g.y - 4 + spreadY;
+        const fistAng = Math.atan2(aimY + spreadY * 0.5 - startFy, aimX - startFx);
+        const spd = 620 + Math.random() * 160;
+        g.fists.push({
+          x: startFx,
+          y: startFy,
+          vx: Math.cos(fistAng) * spd,
+          vy: Math.sin(fistAng) * spd,
+          angle: fistAng,
+          life: 0,
+          maxLife: 0.14,
+          isGoldAccent: (g.punchCount + k) % 3 === 0,
+        });
+      }
+
+      // Guardian punches can also deflect incoming Boss Orbs / Dark Projectiles near its fists!
+      this.tryParryOrbsAndSliceMeteors(
+        [{ x: g.x + g.facingDir * 30, y: g.y }],
+        58
+      );
+
+      const isCrit = Math.random() < this.getCritChance();
+      const punchDmg = Math.max(
+        1,
+        Math.round(
+          this.getSlashDamage() *
+            0.18 *
+            this.getComboMultiplier() *
+            (isCrit ? this.getCritMultiplier() : 1)
+        )
+      );
+
+      const hitX = target.x - g.facingDir * Math.min(28, this.arena.monsterRadius * 0.25);
+      const hitY = aimY;
+      if (this.particles.length < 155) {
+        this.spawnHitParticles(
+          hitX,
+          hitY,
+          g.punchCount % 3 === 0 ? '#fde047' : '#38bdf8',
+          2
+        );
+      }
+
+      // Every 12th punch (~1s) triggers a Stardust Starburst shockwave splashing nearby enemies!
+      if (g.punchCount % 12 === 0) {
+        this.particles.push({
+          x: hitX,
+          y: hitY,
+          vx: 0,
+          vy: 0,
+          gravity: 0,
+          size: 16,
+          color: g.punchCount % 24 === 0 ? '#fde047' : '#38bdf8',
+          alpha: 0.88,
+          life: 0,
+          maxLife: 0.24,
+          shape: 'ring',
+          rotation: 0,
+          vRot: 0,
+        });
+        const splashDmg = Math.max(1, Math.round(this.getSlashDamage() * 0.35));
+        const others = [...this.monsters];
+        for (const other of others) {
+          if (other && other !== target && other.hp > 0 && Math.hypot(other.x - hitX, other.y - hitY) <= 165) {
+            this.applyDamageToMonster(splashDmg, other.x, other.y, false, false, baseAng, false, false, other);
+          }
+        }
+      }
+
+      this.applyDamageToMonster(
+        punchDmg,
+        hitX,
+        hitY,
+        isCrit,
+        false,
+        baseAng,
+        false,
+        false,
+        target
+      );
+    }
+  }
+
   private applyDamageToMonster(
     amount: number,
     _hitX: number,
@@ -4140,7 +4379,7 @@ export class GameEngine {
       }
     }
 
-    // 8. Slash arcs, Zenith Rainbow Boomerang Shockwaves & Chain Lightning bolts
+    // 8. Slash arcs, Zenith Rainbow Boomerang Shockwaves, Stardust Guardian & Chain Lightning bolts
     for (let i = this.slashArcs.length - 1; i >= 0; i--) {
       this.slashArcs[i].life += clampedDt;
       if (this.slashArcs[i].life >= this.slashArcs[i].maxLife) {
@@ -4148,6 +4387,7 @@ export class GameEngine {
       }
     }
     this.updateZenithBoomerangWaves(clampedDt);
+    this.updateStardustGuardian(clampedDt);
     for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
       this.lightningBolts[i].life += clampedDt;
       if (this.lightningBolts[i].life >= this.lightningBolts[i].maxLife) {

@@ -279,6 +279,36 @@ export interface ZenithBoomerangWave {
   >;
 }
 
+export interface StardustPunchFist {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  life: number;
+  maxLife: number;
+  isGoldAccent: boolean;
+}
+
+export interface StardustGuardianState {
+  active: boolean;
+  x: number;
+  y: number;
+  facingDir: 1 | -1;
+  mode: 'guard' | 'rush' | 'barrage';
+  punchCooldown: number;
+  punchCount: number;
+  spawnAlpha: number;
+  afterimages: Array<{
+    x: number;
+    y: number;
+    facingDir: 1 | -1;
+    isBarrage: boolean;
+    age: number;
+  }>;
+  fists: StardustPunchFist[];
+}
+
 export interface SkyCacheMeteor {
   x: number;
   y: number;

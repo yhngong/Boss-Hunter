@@ -2,6 +2,7 @@ import { SWORD_SKINS, getBiomeForStage } from './data';
 import { GameEngine } from './engine';
 import {
   getMonsterPixelSprites,
+  getStardustGuardianSprites,
   getSwordPixelSprite,
   getTitanBattleIdleSprite,
 } from './sprites';
@@ -612,6 +613,10 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    if (this.engine.stardustGuardian.active) {
+      this.drawStardustGuardian(ctx);
+    }
+
     // 8d. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
     if (
       this.engine.isBladeHeld &&
@@ -1204,6 +1209,77 @@ export class GameRenderer {
     ctx.fillStyle = wave.accentColor;
     ctx.fillRect(-4, -0.75, 8.5, 1.5);
     ctx.restore();
+  }
+
+  private drawStardustGuardian(ctx: CanvasRenderingContext2D): void {
+    const g = this.engine.stardustGuardian;
+    if (!g.active || g.spawnAlpha <= 0.02) return;
+
+    const pack = getStardustGuardianSprites();
+    const isBarrage = g.mode === 'barrage';
+    const animRate = isBarrage ? 18 : 3.4;
+    const frameIdx: 0 | 1 = Math.floor(this.clock * animRate) % 2 === 0 ? 0 : 1;
+    const mainSprite = isBarrage ? pack.barrage[frameIdx] : pack.idle[frameIdx];
+
+    const gx = Math.round(g.x / PIXEL_SCALE);
+    const gy = Math.round(g.y / PIXEL_SCALE);
+    const halfW = Math.floor(mainSprite.width / 2);
+    const halfH = Math.floor(mainSprite.height / 2);
+
+    // 1. Translucent Stand dash afterimages when rushing toward an enemy!
+    for (const aft of g.afterimages) {
+      const aAlpha = Math.max(0, (1 - aft.age / 0.18) * 0.34 * g.spawnAlpha);
+      if (aAlpha <= 0.02) continue;
+      const spr = aft.isBarrage ? pack.barrage[0] : pack.idle[0];
+      ctx.save();
+      ctx.globalAlpha = aAlpha;
+      ctx.translate(Math.round(aft.x / PIXEL_SCALE), Math.round(aft.y / PIXEL_SCALE));
+      if (aft.facingDir < 0) ctx.scale(-1, 1);
+      ctx.drawImage(spr, -halfW, -halfH);
+      ctx.restore();
+    }
+
+    // 2. Soft celestial cyan/gold Stardust aura motes orbiting the Guardian
+    ctx.save();
+    ctx.globalAlpha = 0.72 * g.spawnAlpha;
+    for (let i = 0; i < 4; i++) {
+      const ang = this.clock * 3.1 + i * (Math.PI * 0.5);
+      const mx = gx + Math.round(Math.cos(ang) * 15);
+      const my = gy + Math.round(Math.sin(ang * 1.3) * 19);
+      ctx.fillStyle = i % 2 === 0 ? '#FEF08A' : '#67E8F9';
+      ctx.fillRect(mx, my, 1, 1);
+      if ((i + Math.floor(this.clock * 8)) % 2 === 0) {
+        ctx.fillRect(mx - 1, my, 3, 1);
+        ctx.fillRect(mx, my - 1, 1, 3);
+      }
+    }
+    ctx.restore();
+
+    // 3. Main spectral Stardust Guardian body (arms folded in guard, rapid punch thrusts in barrage!)
+    ctx.save();
+    ctx.globalAlpha = 0.86 * g.spawnAlpha;
+    ctx.translate(gx, gy);
+    if (g.facingDir < 0) ctx.scale(-1, 1);
+    ctx.drawImage(mainSprite, -halfW, -halfH);
+    ctx.restore();
+
+    // 4. Rapid-fire ORA-ORA translucent astral energy fists (additive 'lighter' glow!)
+    if (g.fists.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const f of g.fists) {
+        const t = f.life / f.maxLife;
+        if (t >= 1) continue;
+        const fistSpr = f.isGoldAccent ? pack.fists[1] : pack.fists[0];
+        ctx.save();
+        ctx.globalAlpha = (1 - t * 0.75) * 0.78 * g.spawnAlpha;
+        ctx.translate(Math.round(f.x / PIXEL_SCALE), Math.round(f.y / PIXEL_SCALE));
+        ctx.rotate(f.angle);
+        ctx.drawImage(fistSpr, -9, -5);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
   }
 
   private drawPixelLightningBolt(ctx: CanvasRenderingContext2D, bolt: LightningBolt): void {

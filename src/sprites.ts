@@ -2325,3 +2325,170 @@ export function getBestiaryPortraitDataUrl(
   bestiaryUrlCache.set(key, url);
   return url;
 }
+
+// ============================================================================
+// TERRARIA 1.4 STARDUST GUARDIAN (44x52 ASTRAL STAND + 18x11 ENERGY FISTS)
+// ============================================================================
+
+function buildStardustGuardianSprite(
+  isBarrage: boolean,
+  altFrame: boolean
+): HTMLCanvasElement {
+  const W = 44;
+  const H = 52;
+  const cx = 21 + (isBarrage ? 1 : 0); // Native sprite faces RIGHT (+X)
+  const bob = altFrame && !isBarrage ? -1 : 0;
+  const tailShift = altFrame ? 2 : -1;
+
+  const base = new PixelGridBuffer(W, H);
+  const back = new PixelGridBuffer(W, H);
+  const body = new PixelGridBuffer(W, H);
+  const front = new PixelGridBuffer(W, H);
+
+  // 1. Back golden Stardust cape-wings / floating astral shoulder-halo
+  back.drawLine(cx - 5, 16 + bob, cx - 15, 10 + bob, '#FACC15', 2);
+  back.drawLine(cx - 6, 18 + bob, cx - 14, 13 + bob, '#38BDF8', 2);
+  back.drawLine(cx - 5, 22 + bob, cx - 13, 22 + bob - (altFrame ? 1 : 0), '#0284C7', 2);
+  back.applyOutline('#0B132B');
+
+  // 2. Billowing spectral Genie / Stand Stardust comet-tail (y = 32..49, tapering backward)
+  for (let y = 32; y <= 48; y++) {
+    const u = (y - 32) / 16; // 0 at belt -> 1 at tail tip
+    const waveX = Math.round(
+      cx - u * 7 + Math.sin(u * Math.PI * 1.4 + (altFrame ? 1.5 : 0)) * (2.2 + tailShift * 0.4)
+    );
+    const hw = Math.max(1, Math.round((1 - u * 0.85) * 6));
+    const col = u < 0.38 ? '#38BDF8' : u < 0.72 ? '#0284C7' : '#1D4ED8';
+    body.fillRect(waveX - hw, y + bob, hw * 2 + 1, 1, col);
+    if (hw >= 2) {
+      body.set(waveX + hw - 1, y + bob, '#7DD3FC');
+      body.set(waveX - hw, y + bob, '#1E3A8A');
+    }
+  }
+
+  // 3. Muscular Spectral Astral-Blue Torso & Golden Stardust Belt (y = 17..33)
+  for (let y = 17; y <= 32; y++) {
+    const u = (y - 17) / 15;
+    // Broad heroic chest tapering to a V-waist!
+    const hw = y < 25 ? 8 : Math.max(5, Math.round(8 - ((y - 24) / 8) * 3));
+    const fill = y < 22 ? '#38BDF8' : y < 28 ? '#0284C7' : '#1D4ED8';
+    body.fillRect(cx - hw, y + bob, hw * 2 + 1, 1, fill);
+    // Bright astral cyan chest highlight on front (+X) side
+    body.fillRect(cx + 1, y + bob, Math.max(2, hw - 2), 1, y < 24 ? '#7DD3FC' : '#38BDF8');
+    if (u < 0.5) {
+      body.set(cx + hw - 1, y + bob, '#BAE6FD');
+    }
+  }
+  // Golden V-shaped Stardust Waist Belt!
+  body.fillRect(cx - 6, 31 + bob, 13, 2, '#EAB308');
+  body.fillRect(cx - 3, 32 + bob, 7, 2, '#FACC15');
+  body.set(cx + 1, 32 + bob, '#FEF08A');
+
+  // Floating Golden Stardust Shoulder Pauldrons (iconic Terraria Stardust Armor shoulders!)
+  // Rear (-X) pauldron
+  body.fillRect(cx - 12, 16 + bob, 6, 5, '#CA8A04');
+  body.fillRect(cx - 12, 15 + bob, 6, 2, '#FACC15');
+  body.set(cx - 10, 17 + bob, '#38BDF8');
+  // Front (+X) pauldron
+  body.fillRect(cx + 5, 16 + bob, 7, 5, '#EAB308');
+  body.fillRect(cx + 5, 15 + bob, 7, 2, '#FEF08A');
+  body.fillRect(cx + 7, 17 + bob, 2, 2, '#67E8F9');
+
+  // Blazing 4-pointed Stardust Star Core on Chest!
+  const starX = cx + 2;
+  const starY = 22 + bob;
+  body.fillRect(starX - 2, starY, 5, 1, '#FEF08A');
+  body.fillRect(starX, starY - 2, 1, 5, '#FEF08A');
+  body.set(starX, starY, '#FFFFFF');
+
+  // 4. Horned Golden Stardust Helmet / Crown & Cosmic Visor (y = 4..16)
+  for (let y = 7; y <= 16; y++) {
+    const hw = y < 10 ? 4 : y < 15 ? 5 : 4;
+    body.fillRect(cx - hw, y + bob, hw * 2 + 1, 1, '#1E3A8A');
+    if (y <= 11) {
+      body.set(cx + hw, y + bob, '#38BDF8');
+    }
+  }
+  // Swept-back golden Stardust brow-horns & central star-crest!
+  body.drawLine(cx - 4, 9 + bob, cx - 10, 5 + bob, '#FACC15', 2);
+  body.fillRect(cx - 4, 7 + bob, 10, 2, '#FACC15');
+  body.fillRect(cx, 3 + bob, 3, 5, '#FEF08A');
+  body.set(cx + 1, 2 + bob, '#FFFFFF');
+
+  // Piercing glowing cyan-white Stand eyes facing RIGHT (+X)!
+  body.fillRect(cx + 1, 11 + bob, 4, isBarrage ? 1 : 2, '#67E8F9');
+  body.fillRect(cx + 3, 11 + bob, 2, 1, '#FFFFFF');
+
+  body.applyOutline('#0B132B');
+
+  // 5. Arms: Majestically Crossed in Idle/Guard vs Blinding Rapid-Punch Extension in Barrage!
+  if (!isBarrage) {
+    // Folded spectral arms across chest with golden Stardust wrist-bracers
+    front.fillRect(cx - 5, 23 + bob, 13, 4, '#38BDF8');
+    front.fillRect(cx - 3, 23 + bob, 10, 2, '#BAE6FD');
+    front.fillRect(cx - 2, 24 + bob, 3, 3, '#FACC15');
+    front.fillRect(cx + 4, 24 + bob, 3, 3, '#FACC15');
+  } else {
+    // Rapid alternating upper/lower punch thrusts toward +X!
+    const upperOut = altFrame ? 17 : 11;
+    const lowerOut = altFrame ? 11 : 17;
+    // Upper punching arm + golden gauntlet
+    front.fillRect(cx + 4, 18, upperOut - 4, 4, '#38BDF8');
+    front.fillRect(cx + upperOut - 3, 18, 3, 4, '#FACC15');
+    front.fillRect(cx + upperOut, 17, 4, 5, '#BAE6FD');
+    front.fillRect(cx + upperOut + 2, 18, 2, 3, '#FFFFFF');
+
+    // Lower punching arm + golden gauntlet
+    front.fillRect(cx + 3, 25, lowerOut - 3, 4, '#0284C7');
+    front.fillRect(cx + lowerOut - 3, 25, 3, 4, '#EAB308');
+    front.fillRect(cx + lowerOut, 24, 4, 5, '#67E8F9');
+    front.fillRect(cx + lowerOut + 2, 25, 2, 3, '#FFFFFF');
+  }
+  front.applyOutline('#0B132B');
+
+  base.mergeFrom(back);
+  base.mergeFrom(body);
+  base.mergeFrom(front);
+  return base.toCanvas();
+}
+
+function buildStardustFistSprite(isGoldAccent: boolean): HTMLCanvasElement {
+  const W = 18;
+  const H = 11;
+  const buf = new PixelGridBuffer(W, H);
+  const trailCol = isGoldAccent ? '#FACC15' : '#0284C7';
+  const bodyCol = isGoldAccent ? '#FEF08A' : '#38BDF8';
+  const hiCol = '#FFFFFF';
+
+  // Streaking motion lines behind the astral fist
+  buf.fillRect(1, 4, 6, 3, trailCol);
+  buf.fillRect(3, 2, 5, 1, trailCol);
+  buf.fillRect(3, 8, 5, 1, trailCol);
+
+  // Golden/cyan gauntlet cuff + glowing spectral fist knuckles facing RIGHT (+X)
+  buf.fillRect(7, 3, 3, 5, '#FACC15');
+  buf.fillRect(10, 2, 6, 7, bodyCol);
+  buf.fillRect(13, 3, 4, 5, hiCol);
+  buf.applyOutline('#0B132B');
+  return buf.toCanvas();
+}
+
+let stardustGuardianCache: {
+  idle: [HTMLCanvasElement, HTMLCanvasElement];
+  barrage: [HTMLCanvasElement, HTMLCanvasElement];
+  fists: [HTMLCanvasElement, HTMLCanvasElement];
+} | null = null;
+
+export function getStardustGuardianSprites(): {
+  idle: [HTMLCanvasElement, HTMLCanvasElement];
+  barrage: [HTMLCanvasElement, HTMLCanvasElement];
+  fists: [HTMLCanvasElement, HTMLCanvasElement];
+} {
+  if (stardustGuardianCache) return stardustGuardianCache;
+  stardustGuardianCache = {
+    idle: [buildStardustGuardianSprite(false, false), buildStardustGuardianSprite(false, true)],
+    barrage: [buildStardustGuardianSprite(true, false), buildStardustGuardianSprite(true, true)],
+    fists: [buildStardustFistSprite(false), buildStardustFistSprite(true)],
+  };
+  return stardustGuardianCache;
+}

@@ -2340,22 +2340,12 @@ export class GameEngine {
       Math.round(this.getSlashDamage() * damageScale * this.getComboMultiplier() * 0.5)
     );
 
-    if (this.zenithWaves.length >= 18) {
+    if (this.zenithWaves.length >= 10) {
       this.zenithWaves.shift();
     }
 
     const hueOffset = (this.state.stats.totalSlashes * 2) % ZENITH_RAINBOW_PALETTE.length;
     sound.playZenithBoomerangLaunch();
-
-    // Pre-seed a sleek light-lance spine behind start so Frame 1 already launches as an elongated beam of light!
-    const initialTrail: Array<{ x: number; y: number; color: string }> = [];
-    for (let s = 5; s >= 0; s--) {
-      initialTrail.push({
-        x: startX - dirX * s * 9,
-        y: startY - dirY * s * 9,
-        color: ZENITH_RAINBOW_PALETTE[(hueOffset + s) % ZENITH_RAINBOW_PALETTE.length],
-      });
-    }
 
     this.zenithWaves.push({
       x: startX,
@@ -2375,7 +2365,7 @@ export class GameEngine {
       duration: 0.72,
       hueOffset,
       targetMonster,
-      trail: initialTrail,
+      trail: [],
       hitMap: new Map(),
     });
   }
@@ -2459,7 +2449,6 @@ export class GameEngine {
     for (let i = this.zenithWaves.length - 1; i >= 0; i--) {
       const wave = this.zenithWaves[i];
       if (!wave) continue;
-      const prevAge = wave.age;
       const prevX = wave.x;
       const prevY = wave.y;
       wave.age += dt;
@@ -2469,28 +2458,9 @@ export class GameEngine {
         continue;
       }
 
-      // Sub-step 4 spine points per frame so the long rainbow beam of light is 100% seamless!
-      const subSteps = 4;
-      let nextX = prevX;
-      let nextY = prevY;
-      for (let s = 1; s <= subSteps; s++) {
-        const subAge = prevAge + ((wave.age - prevAge) * s) / subSteps;
-        const subU = Math.min(0.999, subAge / wave.duration);
-        const pt = this.evaluateZenithBeamPoint(wave, subU);
-        nextX = pt.x;
-        nextY = pt.y;
-        const subPalIdx =
-          (wave.hueOffset + Math.floor(subAge * 42)) % ZENITH_RAINBOW_PALETTE.length;
-        wave.trail.push({
-          x: pt.x,
-          y: pt.y,
-          color: ZENITH_RAINBOW_PALETTE[subPalIdx],
-        });
-      }
-      while (wave.trail.length > 26) {
-        wave.trail.shift();
-      }
-
+      const pt = this.evaluateZenithBeamPoint(wave, u);
+      const nextX = pt.x;
+      const nextY = pt.y;
       const moveDx = nextX - prevX;
       const moveDy = nextY - prevY;
       if (Math.hypot(moveDx, moveDy) > 0.4) {
@@ -2498,26 +2468,16 @@ export class GameEngine {
       }
       wave.x = nextX;
       wave.y = nextY;
-      wave.spinAngle += dt * 24 * wave.curveDir;
 
       const palIdx =
-        (wave.hueOffset + Math.floor(wave.age * 36)) % ZENITH_RAINBOW_PALETTE.length;
-      if (this.particles.length < 165 && Math.random() < 0.48) {
-        this.particles.push({
-          x: wave.x + (Math.random() - 0.5) * 14,
-          y: wave.y + (Math.random() - 0.5) * 14,
-          vx: (Math.random() - 0.5) * 28,
-          vy: (Math.random() - 0.5) * 28,
-          gravity: 0,
-          size: 2,
-          color: Math.random() < 0.35 ? '#FFFFFF' : ZENITH_RAINBOW_PALETTE[palIdx],
-          alpha: 0.9,
-          life: 0,
-          maxLife: 0.18,
-          shape: 'spark',
-          rotation: 0,
-          vRot: 0,
-        });
+        (wave.hueOffset + Math.floor(wave.age * 32)) % ZENITH_RAINBOW_PALETTE.length;
+      wave.trail.push({
+        x: nextX,
+        y: nextY,
+        color: ZENITH_RAINBOW_PALETTE[palIdx],
+      });
+      if (wave.trail.length > 7) {
+        wave.trail.shift();
       }
 
       // Boomerang shockwaves also parry enemy dark projectiles / orbs & slice sky caches in flight!

@@ -24,6 +24,106 @@ const RAINBOW_SHOCK_COLORS = [
   '#E879F9',
 ] as const;
 
+let zenithLightLanceCache: HTMLCanvasElement[] | null = null;
+
+function getZenithLightLanceSprites(): HTMLCanvasElement[] {
+  if (zenithLightLanceCache) return zenithLightLanceCache;
+
+  // Pre-bake 7 rainbow-phase variants of the 58x19 3-layer photonic piercing light-lance ONCE at startup!
+  // Runtime cost drops from ~5,000 fillRects + 3 full-screen blits per beam down to 1 single 58x19 drawImage!
+  const W = 58;
+  const H = 19;
+  const cy = 9;
+  const nCols = RAINBOW_SHOCK_COLORS.length;
+
+  const layer = document.createElement('canvas');
+  layer.width = W;
+  layer.height = H;
+  const lctx = layer.getContext('2d')!;
+  lctx.imageSmoothingEnabled = false;
+
+  const beamProfile = (s: number): number => {
+    if (s >= 0.8) {
+      return Math.max(0, 1 - (s - 0.8) / 0.2);
+    }
+    return Math.pow(s / 0.8, 0.58);
+  };
+
+  const sprites: HTMLCanvasElement[] = [];
+
+  for (let phase = 0; phase < nCols; phase++) {
+    const out = document.createElement('canvas');
+    out.width = W;
+    out.height = H;
+    const octx = out.getContext('2d')!;
+    octx.imageSmoothingEnabled = false;
+
+    // Layer 1: Soft Prismatic Light Bloom Halo (alpha 0.34)
+    lctx.clearRect(0, 0, W, H);
+    for (let x = 1; x <= 56; x++) {
+      const s = x / 56;
+      const prof = beamProfile(s);
+      if (prof <= 0.04) continue;
+      const hw = Math.round(5.4 * prof);
+      const baseIdx = Math.floor(s * 14);
+      for (let dy = -hw; dy <= hw; dy++) {
+        const sideBand = dy < 0 ? 0 : 3;
+        const cIdx = (((phase - baseIdx + sideBand) % nCols) + nCols) % nCols;
+        lctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
+        lctx.fillRect(x, cy + dy, 1, 1);
+      }
+    }
+    octx.globalAlpha = 0.34;
+    octx.drawImage(layer, 0, 0);
+
+    // Layer 2: Vivid Parallel Prism-Dispersed Rainbow Rays + Supersonic V-Chevron Light Wings (alpha 0.90)
+    lctx.clearRect(0, 0, W, H);
+    for (let x = 2; x <= 56; x++) {
+      const s = x / 56;
+      const prof = beamProfile(s);
+      if (prof <= 0.05) continue;
+      const hw = Math.max(1, Math.round(3.2 * prof));
+      const baseIdx = Math.floor(s * 18);
+      for (let dy = -hw; dy <= hw; dy++) {
+        const normR = dy / Math.max(1, hw);
+        const prismShift = Math.round((normR + 1) * 2.5);
+        const cIdx = (((phase - baseIdx + prismShift) % nCols) + nCols) % nCols;
+        lctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
+        lctx.fillRect(x, cy + dy, 1, 1);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const wingAng = Math.PI + side * 0.45;
+      const wx = Math.cos(wingAng);
+      const wy = Math.sin(wingAng);
+      for (let d = 1; d <= 10; d++) {
+        const cIdx = (((phase + d + (side > 0 ? 3 : 0)) % nCols) + nCols) % nCols;
+        lctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
+        const px = Math.round(48 + wx * d);
+        const py = Math.round(cy + wy * d);
+        lctx.fillRect(px, py, d < 5 ? 2 : 1, d < 5 ? 2 : 1);
+      }
+    }
+    octx.globalAlpha = 0.9;
+    octx.drawImage(layer, 0, 0);
+
+    // Layer 3: Blinding Pure-White (#FFFFFF) Laser Core Spine & Needle Tip (alpha 1.0)
+    octx.globalAlpha = 1;
+    octx.fillStyle = '#FFFFFF';
+    for (let x = 7; x <= 56; x++) {
+      const s = x / 56;
+      const prof = beamProfile(s);
+      const coreHw = x >= 51 ? 0 : Math.max(0, Math.round(1.35 * prof));
+      octx.fillRect(x, cy - coreHw, 1, coreHw * 2 + 1);
+    }
+
+    sprites.push(out);
+  }
+
+  zenithLightLanceCache = sprites;
+  return sprites;
+}
+
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
 const OUTLINE = '#141020';
 
@@ -1178,158 +1278,48 @@ export class GameRenderer {
     const fade = u > 0.88 ? Math.max(0, (1 - u) / 0.12) : 1;
     if (fade <= 0.02) return;
 
+    const sprites = getZenithLightLanceSprites();
+    const phaseIdx =
+      (wave.hueOffset + Math.floor(this.clock * 28)) % sprites.length;
+    const lanceSprite = sprites[phaseIdx];
+
+    const hx = Math.round(wave.x / PIXEL_SCALE);
+    const hy = Math.round(wave.y / PIXEL_SCALE);
     const cosH = Math.cos(wave.headingAngle);
     const sinH = Math.sin(wave.headingAngle);
-    const hx = wave.x / PIXEL_SCALE;
-    const hy = wave.y / PIXEL_SCALE;
 
-    // Build dense pixel-canvas spine samples from feathered tail -> glowing body -> needle-sharp forward piercing tip!
-    const rawPts: Array<{ x: number; y: number }> = wave.trail.map((p) => ({
-      x: p.x / PIXEL_SCALE,
-      y: p.y / PIXEL_SCALE,
-    }));
-    rawPts.push({ x: hx, y: hy });
-    // Extend a razor-sharp forward piercing spearhead 8 pixel units (24 CSS px!) ahead of head!
-    rawPts.push({ x: hx + cosH * 4.5, y: hy + sinH * 4.5 });
-    rawPts.push({ x: hx + cosH * 8.5, y: hy + sinH * 8.5 });
-
-    const samples: Array<{ x: number; y: number; nx: number; ny: number; s: number }> = [];
-    let totalLen = 0;
-    const segLens: number[] = [];
-    for (let i = 0; i < rawPts.length - 1; i++) {
-      const l = Math.hypot(rawPts[i + 1].x - rawPts[i].x, rawPts[i + 1].y - rawPts[i].y);
-      segLens.push(l);
-      totalLen += l;
-    }
-    if (totalLen < 2) return;
-
-    let distAcc = 0;
-    for (let i = 0; i < rawPts.length - 1; i++) {
-      const l = segLens[i];
-      if (l < 0.05) continue;
-      const p0 = rawPts[i];
-      const p1 = rawPts[i + 1];
-      const tx = (p1.x - p0.x) / l;
-      const ty = (p1.y - p0.y) / l;
-      const nx = -ty;
-      const ny = tx;
-      const steps = Math.max(1, Math.ceil(l / 0.65));
-      for (let k = 0; k < steps; k++) {
-        const frac = k / steps;
-        samples.push({
-          x: p0.x + (p1.x - p0.x) * frac,
-          y: p0.y + (p1.y - p0.y) * frac,
-          nx,
-          ny,
-          s: (distAcc + l * frac) / totalLen, // 0 = far tail, ~0.82 = beam head, 1.0 = needle tip!
-        });
-      }
-      distAcc += l;
-    }
-    samples.push({
-      x: rawPts[rawPts.length - 1].x,
-      y: rawPts[rawPts.length - 1].y,
-      nx: -sinH,
-      ny: cosH,
-      s: 1,
-    });
-
-    const bw = this.slashBufCanvas.width;
-    const bh = this.slashBufCanvas.height;
-    const bctx = this.slashBufCtx;
-    const nCols = RAINBOW_SHOCK_COLORS.length;
-    const flowPhase = Math.floor(this.clock * 32) + wave.hueOffset;
-
-    // Envelope profile: sleek long tapered tail (0..0.78), full glowing spearhead (0.78..0.86), razor needle taper (0.86..1.0)!
-    const beamProfile = (s: number): number => {
-      if (s >= 0.84) {
-        return Math.max(0, 1 - (s - 0.84) / 0.16);
-      }
-      return Math.pow(s / 0.84, 0.62);
-    };
-
-    // LAYER 1: Wide Soft Prismatic Light Bloom Halo (zero black outline — pure glowing light!)
-    bctx.clearRect(0, 0, bw, bh);
-    for (let i = 0; i < samples.length; i++) {
-      const smp = samples[i];
-      const prof = beamProfile(smp.s);
-      if (prof <= 0.04) continue;
-      const hw = 5.4 * prof;
-      const steps = Math.max(1, Math.ceil(hw * 2));
-      const baseIdx = Math.floor(smp.s * 14);
-      for (let r = -steps; r <= steps; r++) {
-        const off = (r / steps) * hw;
-        const sideBand = r < 0 ? 0 : 3;
-        const cIdx = (((flowPhase - baseIdx + sideBand) % nCols) + nCols) % nCols;
-        bctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
-        bctx.fillRect(Math.round(smp.x + smp.nx * off), Math.round(smp.y + smp.ny * off), 1, 1);
-      }
-    }
     ctx.save();
-    ctx.globalAlpha = 0.34 * fade;
-    ctx.drawImage(this.slashBufCanvas, 0, 0);
+
+    // 1. Lightweight curved rainbow wake trail (at most 7 tiny rects — handles curved apex turnaround!)
+    const trail = wave.trail;
+    const nTrail = trail.length;
+    for (let i = 0; i < nTrail; i++) {
+      const frac = (i + 1) / (nTrail + 1);
+      ctx.globalAlpha = fade * frac * 0.48;
+      ctx.fillStyle = trail[i].color;
+      const tx = Math.round(trail[i].x / PIXEL_SCALE);
+      const ty = Math.round(trail[i].y / PIXEL_SCALE);
+      const sz = frac > 0.55 ? 3 : 2;
+      const off = sz >> 1;
+      ctx.fillRect(tx - off, ty - off, sz, sz);
+    }
+
+    // 2. Single pre-baked 58x19 3-layer Rainbow Piercing Beam of Light blit!
+    ctx.globalAlpha = fade;
+    ctx.translate(hx, hy);
+    ctx.rotate(wave.headingAngle);
+    ctx.drawImage(lanceSprite, -46, -9);
     ctx.restore();
 
-    // LAYER 2: Vivid Parallel Rainbow Spectrum Light Rays + Supersonic Prismatic V-Wake!
-    bctx.clearRect(0, 0, bw, bh);
-    for (let i = 0; i < samples.length; i++) {
-      const smp = samples[i];
-      const prof = beamProfile(smp.s);
-      if (prof <= 0.05) continue;
-      const hw = 3.2 * prof;
-      const steps = Math.max(1, Math.ceil(hw * 2.4));
-      const baseIdx = Math.floor(smp.s * 18);
-      for (let r = -steps; r <= steps; r++) {
-        const normR = r / steps; // -1 .. +1 across beam width -> prismatic lateral dispersion!
-        const off = normR * hw;
-        const prismShift = Math.round((normR + 1) * 2.5);
-        const cIdx = (((flowPhase - baseIdx + prismShift) % nCols) + nCols) % nCols;
-        bctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
-        bctx.fillRect(Math.round(smp.x + smp.nx * off), Math.round(smp.y + smp.ny * off), 1, 1);
-      }
-    }
-    // Swept-back supersonic light-shockwave V-chevron wings flaring off the piercing head!
-    for (const side of [-1, 1]) {
-      const wingAng = wave.headingAngle + Math.PI + side * 0.46;
-      const wx = Math.cos(wingAng);
-      const wy = Math.sin(wingAng);
-      for (let d = 1; d <= 10; d++) {
-        const cIdx = (((flowPhase + d + (side > 0 ? 3 : 0)) % nCols) + nCols) % nCols;
-        bctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
-        const px = Math.round(hx + cosH * 3 + wx * d);
-        const py = Math.round(hy + sinH * 3 + wy * d);
-        bctx.fillRect(px, py, d < 5 ? 2 : 1, d < 5 ? 2 : 1);
-      }
-    }
-    ctx.save();
-    ctx.globalAlpha = 0.9 * fade;
-    ctx.drawImage(this.slashBufCanvas, 0, 0);
-    ctx.restore();
-
-    // LAYER 3: Blinding Pure-White (#FFFFFF) Photonic Laser Core + 4-Point Starlight Refraction Glint!
-    bctx.clearRect(0, 0, bw, bh);
-    bctx.fillStyle = '#FFFFFF';
-    for (let i = 0; i < samples.length; i++) {
-      const smp = samples[i];
-      if (smp.s < 0.14) continue;
-      const prof = beamProfile(smp.s);
-      const coreHw = smp.s > 0.88 ? 0.45 : Math.max(0.45, 1.35 * prof);
-      const steps = Math.max(1, Math.ceil(coreHw * 2));
-      for (let r = -steps; r <= steps; r++) {
-        const off = (r / steps) * coreHw;
-        bctx.fillRect(Math.round(smp.x + smp.nx * off), Math.round(smp.y + smp.ny * off), 1, 1);
-      }
-    }
-    // Crisp 4-point starlight refraction cross gleaming right at the piercing beam head!
-    const flareX = Math.round(hx + cosH * 2.5);
-    const flareY = Math.round(hy + sinH * 2.5);
-    bctx.fillRect(flareX - 5, flareY, 11, 1);
-    bctx.fillRect(flareX, flareY - 5, 1, 11);
-    bctx.fillRect(flareX - 1, flareY - 1, 3, 3);
-
+    // 3. Crisp axis-aligned 4-point starlight lens-flare cross gleaming at the piercing head!
     ctx.save();
     ctx.globalAlpha = fade;
-    ctx.drawImage(this.slashBufCanvas, 0, 0);
+    ctx.fillStyle = '#FFFFFF';
+    const flareX = Math.round(hx + cosH * 2.5);
+    const flareY = Math.round(hy + sinH * 2.5);
+    ctx.fillRect(flareX - 5, flareY, 11, 1);
+    ctx.fillRect(flareX, flareY - 5, 1, 11);
+    ctx.fillRect(flareX - 1, flareY - 1, 3, 3);
     ctx.restore();
   }
 

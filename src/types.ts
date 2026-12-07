@@ -259,20 +259,20 @@ export interface ZenithBoomerangWave {
   y: number;
   startX: number;
   startY: number;
-  apexX: number;
-  apexY: number;
-  perpX: number;
-  perpY: number;
-  curveDir: number;
-  spinAngle: number;
+  targetX: number;
+  targetY: number;
+  jitterX: number;
+  jitterY: number;
+  arcOffset: number;
   headingAngle: number;
   radius: number;
   baseHalfSlashDamage: number;
   age: number;
   duration: number;
-  hueOffset: number;
+  color: string;
+  accentColor: string;
   targetMonster: MonsterInstance | null;
-  trail: Array<{ x: number; y: number; color: string }>;
+  history: Array<{ x: number; y: number }>;
   hitMap: Map<
     MonsterInstance,
     { outboundHit: boolean; returnHit: boolean; lastHitAge: number }

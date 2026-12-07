@@ -48,15 +48,15 @@ import {
   ZenithBoomerangWave,
 } from './types';
 
-const ZENITH_RAINBOW_PALETTE = [
-  '#FF3366',
-  '#FF8C1A',
-  '#FFE44D',
-  '#36F59B',
-  '#22D3EE',
-  '#818CF8',
-  '#E879F9',
-] as const;
+// Exact component-sword color pairs from /Terraria/src/entities/projectiles.ts (zenith_arc)!
+const ZENITH_ARC_COLORS: ReadonlyArray<readonly [string, string]> = [
+  ['#34e864', '#b8ffd0'], // Terra Blade
+  ['#ff73d0', '#73fff8'], // Meowmere
+  ['#ff771c', '#ffee55'], // Solar / Star Wrath
+  ['#9138eb', '#e08cff'], // Night's Edge
+  ['#ffd747', '#75e6ff'], // Excalibur
+  ['#3be8d1', '#ffffff'], // Influx Waver
+];
 
 const SAVE_KEY = 'boss_hunter_save_v1';
 
@@ -2292,82 +2292,76 @@ export class GameEngine {
 
     let startX = originX;
     let startY = originY;
-    let dirX = Math.cos(fallbackAngle);
-    let dirY = Math.sin(fallbackAngle);
-    let distToAim = 220;
+    let baseTargetX = originX + Math.cos(fallbackAngle) * 240;
+    let baseTargetY = originY + Math.sin(fallbackAngle) * 240;
     let targetMonster: MonsterInstance | null = sorted[0] ?? null;
 
     if (sorted.length > 0) {
       const nearest = sorted[0];
-      const nearDx = nearest.x - originX;
-      const nearDy = nearest.y - originY;
-      const nearDist = Math.hypot(nearDx, nearDy);
-
-      // If slashing right on top of the nearest enemy while other enemies exist, aim through it toward the pack!
+      const nearDist = Math.hypot(nearest.x - originX, nearest.y - originY);
       const aimEnemy = nearDist < 52 && sorted.length >= 2 ? sorted[1] : nearest;
       targetMonster = aimEnemy;
-      const adx = aimEnemy.x - originX;
-      const ady = aimEnemy.y - originY;
+      baseTargetX = aimEnemy.x;
+      baseTargetY = aimEnemy.y;
+
+      const adx = baseTargetX - originX;
+      const ady = baseTargetY - originY;
       const adist = Math.hypot(adx, ady);
+      const dirX = adist >= 12 ? adx / adist : Math.cos(fallbackAngle);
+      const dirY = adist >= 12 ? ady / adist : Math.sin(fallbackAngle);
 
-      if (adist >= 14) {
-        dirX = adx / adist;
-        dirY = ady / adist;
-        distToAim = adist;
-      } else {
-        dirX = Math.cos(fallbackAngle);
-        dirY = Math.sin(fallbackAngle);
-        distToAim = 95;
-      }
-
-      // If starting right inside an enemy, step the launch point slightly back so outbound cleanly slices through!
-      if (nearDist < 42) {
-        startX = Math.max(24, Math.min(this.arena.width - 24, originX - dirX * 36));
-        startY = Math.max(44, Math.min(this.arena.groundY - 12, originY - dirY * 36));
-        distToAim += 36;
+      // When slashing directly on top of a boss, pull the ellipse anchor back behind the cursor
+      // so the full wide sweeping Terraria Zenith elliptical arc loops cleanly through the enemy!
+      if (adist < 130) {
+        const pullBack = 145 - adist * 0.5;
+        startX = Math.max(20, Math.min(this.arena.width - 20, originX - dirX * pullBack));
+        startY = Math.max(40, Math.min(this.arena.groundY - 10, originY - dirY * pullBack));
       }
     }
 
-    const apexDist = Math.max(195, Math.min(660, distToAim + 135));
-    const apexX = Math.max(28, Math.min(this.arena.width - 28, startX + dirX * apexDist));
-    const apexY = Math.max(46, Math.min(this.arena.groundY - 14, startY + dirY * apexDist));
-    const perpX = -dirY;
-    const perpY = dirX;
-
-    // 50% of regular slash damage per hit (can pierce all enemies & hit each enemy up to twice!)
+    // 50% of regular slash damage per shockwave hit (pierces all enemies & hits up to twice!)
     const baseHalfSlashDamage = Math.max(
       1,
       Math.round(this.getSlashDamage() * damageScale * this.getComboMultiplier() * 0.5)
     );
 
-    if (this.zenithWaves.length >= 10) {
-      this.zenithWaves.shift();
-    }
-
-    const hueOffset = (this.state.stats.totalSlashes * 2) % ZENITH_RAINBOW_PALETTE.length;
     sound.playZenithBoomerangLaunch();
 
-    this.zenithWaves.push({
-      x: startX,
-      y: startY,
-      startX,
-      startY,
-      apexX,
-      apexY,
-      perpX,
-      perpY,
-      curveDir: this.swingDir >= 0 ? 1 : -1,
-      spinAngle: Math.atan2(dirY, dirX),
-      headingAngle: Math.atan2(dirY, dirX),
-      radius: 34,
-      baseHalfSlashDamage,
-      age: 0,
-      duration: 0.72,
-      hueOffset,
-      targetMonster,
-      trail: [],
-      hitMap: new Map(),
-    });
+    // Spawn twin elliptical zenith_arc boomerangs per swing (matching Terraria/src/entities/player.ts)!
+    const baseColorIdx = Math.floor(Math.random() * ZENITH_ARC_COLORS.length);
+    for (let k = 0; k < 2; k++) {
+      if (this.zenithWaves.length >= 24) {
+        this.zenithWaves.shift();
+      }
+      const pal =
+        ZENITH_ARC_COLORS[(baseColorIdx + k * 2 + (Math.random() < 0.5 ? 1 : 0)) % ZENITH_ARC_COLORS.length];
+      const sign = k === 0 ? 1 : -1;
+      const arcOffset = sign * (34 + Math.random() * 62) * (this.swingDir >= 0 ? 1 : -1);
+      const jitterX = (Math.random() - 0.5) * 32;
+      const jitterY = (Math.random() - 0.5) * 32;
+
+      this.zenithWaves.push({
+        x: startX,
+        y: startY,
+        startX,
+        startY,
+        targetX: baseTargetX + jitterX,
+        targetY: baseTargetY + jitterY,
+        jitterX,
+        jitterY,
+        arcOffset,
+        headingAngle: Math.atan2(baseTargetY - startY, baseTargetX - startX),
+        radius: 28,
+        baseHalfSlashDamage,
+        age: 0,
+        duration: 0.48,
+        color: pal[0],
+        accentColor: pal[1],
+        targetMonster,
+        history: [],
+        hitMap: new Map(),
+      });
+    }
   }
 
   private distancePointToSegment(
@@ -2386,65 +2380,6 @@ export class GameEngine {
     return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
   }
 
-  private evaluateZenithBeamPoint(
-    wave: ZenithBoomerangWave,
-    u: number
-  ): { x: number; y: number } {
-    if (u < 0.5) {
-      // Sleek, nearly razor-straight outbound piercing beam of light!
-      const s = Math.max(0, u / 0.5);
-      const t = Math.sin(s * Math.PI * 0.5);
-      let cx = (wave.startX + wave.apexX) * 0.5 + wave.perpX * 16 * wave.curveDir;
-      let cy = (wave.startY + wave.apexY) * 0.5 + wave.perpY * 16 * wave.curveDir;
-      if (wave.targetMonster && wave.targetMonster.hp > 0) {
-        const tx = wave.targetMonster.x + wave.perpX * 10 * wave.curveDir;
-        const ty = wave.targetMonster.y + wave.perpY * 10 * wave.curveDir;
-        cx = cx * 0.4 + tx * 0.6;
-        cy = cy * 0.4 + ty * 0.6;
-      }
-      const inv = 1 - t;
-      return {
-        x: inv * inv * wave.startX + 2 * inv * t * cx + t * t * wave.apexX,
-        y: inv * inv * wave.startY + 2 * inv * t * cy + t * t * wave.apexY,
-      };
-    }
-
-    // Tight boomerang return beam streaking back through live enemies toward your blade!
-    const s = Math.min(1, (u - 0.5) / 0.5);
-    const t = 1 - Math.cos(s * Math.PI * 0.5);
-    const endX =
-      this.cursorVisible && this.cursorX <= this.arena.width
-        ? Math.max(24, Math.min(this.arena.width - 24, this.cursorX * 0.65 + wave.startX * 0.35))
-        : wave.startX;
-    const endY =
-      this.cursorVisible && this.cursorX <= this.arena.width
-        ? Math.max(44, Math.min(this.arena.groundY - 12, this.cursorY * 0.65 + wave.startY * 0.35))
-        : wave.startY;
-
-    const retEnemy =
-      wave.targetMonster && wave.targetMonster.hp > 0
-        ? wave.targetMonster
-        : this.monsters.find((m) => m.hp > 0) ?? null;
-
-    let rcx: number;
-    let rcy: number;
-    if (retEnemy) {
-      const passX = retEnemy.x - wave.perpX * 12 * wave.curveDir;
-      const passY = retEnemy.y - wave.perpY * 12 * wave.curveDir;
-      rcx = 2 * passX - 0.5 * (wave.apexX + endX);
-      rcy = 2 * passY - 0.5 * (wave.apexY + endY);
-    } else {
-      rcx = (wave.apexX + endX) * 0.5 - wave.perpX * 22 * wave.curveDir;
-      rcy = (wave.apexY + endY) * 0.5 - wave.perpY * 22 * wave.curveDir;
-    }
-
-    const inv = 1 - t;
-    return {
-      x: inv * inv * wave.apexX + 2 * inv * t * rcx + t * t * endX,
-      y: inv * inv * wave.apexY + 2 * inv * t * rcy + t * t * endY,
-    };
-  }
-
   private updateZenithBoomerangWaves(dt: number): void {
     for (let i = this.zenithWaves.length - 1; i >= 0; i--) {
       const wave = this.zenithWaves[i];
@@ -2452,45 +2387,86 @@ export class GameEngine {
       const prevX = wave.x;
       const prevY = wave.y;
       wave.age += dt;
-      const u = wave.age / wave.duration;
-      if (u >= 1) {
+      const prog = wave.age / wave.duration;
+      if (prog >= 1) {
         this.zenithWaves.splice(i, 1);
         continue;
       }
 
-      const pt = this.evaluateZenithBeamPoint(wave, u);
-      const nextX = pt.x;
-      const nextY = pt.y;
-      const moveDx = nextX - prevX;
-      const moveDy = nextY - prevY;
-      if (Math.hypot(moveDx, moveDy) > 0.4) {
-        wave.headingAngle = Math.atan2(moveDy, moveDx);
-      }
-      wave.x = nextX;
-      wave.y = nextY;
-
-      const palIdx =
-        (wave.hueOffset + Math.floor(wave.age * 32)) % ZENITH_RAINBOW_PALETTE.length;
-      wave.trail.push({
-        x: nextX,
-        y: nextY,
-        color: ZENITH_RAINBOW_PALETTE[palIdx],
-      });
-      if (wave.trail.length > 7) {
-        wave.trail.shift();
+      // Record 12-point ribbon trail history (matching Terraria/src/entities/projectiles.ts:455-458)
+      wave.history.push({ x: wave.x, y: wave.y });
+      if (wave.history.length > 12) {
+        wave.history.shift();
       }
 
-      // Boomerang shockwaves also parry enemy dark projectiles / orbs & slice sky caches in flight!
+      // Track live enemy target gently if still alive so jumping bosses get pierced cleanly on both passes
+      if (wave.targetMonster && wave.targetMonster.hp > 0) {
+        wave.targetX = wave.targetMonster.x + wave.jitterX;
+        wave.targetY = wave.targetMonster.y + wave.jitterY;
+      }
+
+      // Dynamic origin blends smoothly toward cursor on return leg if cursor moved across the arena
+      const originWeight =
+        prog > 0.5 && this.cursorVisible && this.cursorX <= this.arena.width &&
+        Math.hypot(wave.targetX - this.cursorX, wave.targetY - this.cursorY) >= 95
+          ? (prog - 0.5) * 1.2
+          : 0;
+      const origX = wave.startX * (1 - originWeight) + this.cursorX * originWeight;
+      const origY = wave.startY * (1 - originWeight) + this.cursorY * originWeight;
+
+      // Exact Terraria repo elliptical boomerang sword arc: origin -> target -> origin!
+      const theta = prog * Math.PI * 2;
+      const midX = (origX + wave.targetX) * 0.5;
+      const midY = (origY + wave.targetY) * 0.5;
+      const dx = wave.targetX - origX;
+      const dy = wave.targetY - origY;
+      const angle = Math.atan2(dy, dx);
+      const halfA = Math.max(85, Math.hypot(dx, dy) * 0.58);
+      const halfB = wave.arcOffset || 75;
+
+      const lx = -Math.cos(theta) * halfA;
+      const ly = Math.sin(theta) * halfB;
+      const nx = midX + lx * Math.cos(angle) - ly * Math.sin(angle);
+      const ny = midY + lx * Math.sin(angle) + ly * Math.cos(angle);
+
+      const vx = nx - prevX;
+      const vy = ny - prevY;
+      if (Math.hypot(vx, vy) > 0.25) {
+        wave.headingAngle = Math.atan2(vy, vx);
+      }
+      wave.x = nx;
+      wave.y = ny;
+
+      // Spawn sparse glowing trail spark motes like projectiles.ts:480
+      if (this.particles.length < 150 && Math.random() < 0.28) {
+        this.particles.push({
+          x: nx,
+          y: ny,
+          vx: (Math.random() - 0.5) * 45,
+          vy: (Math.random() - 0.5) * 45,
+          gravity: 0,
+          size: 3,
+          color: wave.color,
+          alpha: 0.85,
+          life: 0,
+          maxLife: 0.18,
+          shape: 'spark',
+          rotation: 0,
+          vRot: 0,
+        });
+      }
+
+      // Boomerang arcs also parry enemy dark projectiles / orbs & slice sky caches in flight!
       this.tryParryOrbsAndSliceMeteors(
         [
           { x: prevX, y: prevY },
           { x: wave.x, y: wave.y },
         ],
-        wave.radius + 12
+        wave.radius + 10
       );
 
       // Pierce ALL live monsters along the swept path; hit each enemy up to TWICE (once outbound, once return)!
-      const isReturnPass = u >= 0.5;
+      const isReturnPass = prog >= 0.5;
       const liveSnapshot = [...this.monsters];
       for (const m of liveSnapshot) {
         if (!m || m.hp <= 0) continue;
@@ -2511,7 +2487,7 @@ export class GameEngine {
           rec.lastHitAge = wave.age;
           wave.hitMap.set(m, rec);
         } else {
-          if (rec.returnHit || wave.age - rec.lastHitAge < 0.11) continue;
+          if (rec.returnHit || wave.age - rec.lastHitAge < 0.045) continue;
           rec.returnHit = true;
           rec.lastHitAge = wave.age;
           wave.hitMap.set(m, rec);
@@ -2526,10 +2502,6 @@ export class GameEngine {
           Math.round(wave.baseHalfSlashDamage * (isCrit ? this.getCritMultiplier() : 1))
         );
 
-        const woundCol =
-          ZENITH_RAINBOW_PALETTE[
-            (palIdx + (isReturnPass ? 3 : 0)) % ZENITH_RAINBOW_PALETTE.length
-          ];
         m.wounds.push({
           offsetX: Math.max(
             -0.65,
@@ -2541,7 +2513,7 @@ export class GameEngine {
           ),
           angle: wave.headingAngle,
           length: 44 * m.scale,
-          color: woundCol,
+          color: wave.color,
           life: 0,
           maxLife: 0.2,
         });
@@ -2553,8 +2525,8 @@ export class GameEngine {
         this.spawnHitParticles(
           (wave.x + m.x) * 0.5,
           (wave.y + m.y) * 0.5,
-          woundCol,
-          isCrit ? 10 : 7
+          wave.color,
+          isCrit ? 8 : 5
         );
         this.applyDamageToMonster(
           shockDmg,

@@ -14,118 +14,6 @@ import {
   ZenithBoomerangWave,
 } from './types';
 
-const RAINBOW_SHOCK_COLORS = [
-  '#FF3366',
-  '#FF8C1A',
-  '#FFE44D',
-  '#36F59B',
-  '#22D3EE',
-  '#818CF8',
-  '#E879F9',
-] as const;
-
-let zenithLightLanceCache: HTMLCanvasElement[] | null = null;
-
-function getZenithLightLanceSprites(): HTMLCanvasElement[] {
-  if (zenithLightLanceCache) return zenithLightLanceCache;
-
-  // Pre-bake 7 rainbow-phase variants of the 58x19 3-layer photonic piercing light-lance ONCE at startup!
-  // Runtime cost drops from ~5,000 fillRects + 3 full-screen blits per beam down to 1 single 58x19 drawImage!
-  const W = 58;
-  const H = 19;
-  const cy = 9;
-  const nCols = RAINBOW_SHOCK_COLORS.length;
-
-  const layer = document.createElement('canvas');
-  layer.width = W;
-  layer.height = H;
-  const lctx = layer.getContext('2d')!;
-  lctx.imageSmoothingEnabled = false;
-
-  const beamProfile = (s: number): number => {
-    if (s >= 0.8) {
-      return Math.max(0, 1 - (s - 0.8) / 0.2);
-    }
-    return Math.pow(s / 0.8, 0.58);
-  };
-
-  const sprites: HTMLCanvasElement[] = [];
-
-  for (let phase = 0; phase < nCols; phase++) {
-    const out = document.createElement('canvas');
-    out.width = W;
-    out.height = H;
-    const octx = out.getContext('2d')!;
-    octx.imageSmoothingEnabled = false;
-
-    // Layer 1: Airy Translucent Prismatic Bloom Veil
-    lctx.clearRect(0, 0, W, H);
-    for (let x = 1; x <= 56; x++) {
-      const s = x / 56;
-      const prof = beamProfile(s);
-      if (prof <= 0.04) continue;
-      const hw = Math.round(5.4 * prof);
-      const baseIdx = Math.floor(s * 14);
-      for (let dy = -hw; dy <= hw; dy++) {
-        const sideBand = dy < 0 ? 0 : 3;
-        const cIdx = (((phase - baseIdx + sideBand) % nCols) + nCols) % nCols;
-        lctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
-        lctx.fillRect(x, cy + dy, 1, 1);
-      }
-    }
-    octx.globalAlpha = 0.22;
-    octx.drawImage(layer, 0, 0);
-
-    // Layer 2: Translucent Prism-Dispersed Rainbow Light Rays + Supersonic V-Chevron Wings
-    lctx.clearRect(0, 0, W, H);
-    for (let x = 2; x <= 56; x++) {
-      const s = x / 56;
-      const prof = beamProfile(s);
-      if (prof <= 0.05) continue;
-      const hw = Math.max(1, Math.round(3.2 * prof));
-      const baseIdx = Math.floor(s * 18);
-      for (let dy = -hw; dy <= hw; dy++) {
-        const normR = dy / Math.max(1, hw);
-        const prismShift = Math.round((normR + 1) * 2.5);
-        const cIdx = (((phase - baseIdx + prismShift) % nCols) + nCols) % nCols;
-        lctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
-        lctx.fillRect(x, cy + dy, 1, 1);
-      }
-    }
-    for (const side of [-1, 1]) {
-      const wingAng = Math.PI + side * 0.45;
-      const wx = Math.cos(wingAng);
-      const wy = Math.sin(wingAng);
-      for (let d = 1; d <= 10; d++) {
-        const cIdx = (((phase + d + (side > 0 ? 3 : 0)) % nCols) + nCols) % nCols;
-        lctx.fillStyle = RAINBOW_SHOCK_COLORS[cIdx];
-        const px = Math.round(48 + wx * d);
-        const py = Math.round(cy + wy * d);
-        lctx.fillRect(px, py, d < 5 ? 2 : 1, d < 5 ? 2 : 1);
-      }
-    }
-    octx.globalAlpha = 0.44;
-    octx.drawImage(layer, 0, 0);
-
-    // Layer 3: Semi-Transparent Photonic White Core Spine & Needle Tip
-    lctx.clearRect(0, 0, W, H);
-    lctx.fillStyle = '#FFFFFF';
-    for (let x = 7; x <= 56; x++) {
-      const s = x / 56;
-      const prof = beamProfile(s);
-      const coreHw = x >= 51 ? 0 : Math.max(0, Math.round(1.35 * prof));
-      lctx.fillRect(x, cy - coreHw, 1, coreHw * 2 + 1);
-    }
-    octx.globalAlpha = 0.42;
-    octx.drawImage(layer, 0, 0);
-
-    sprites.push(out);
-  }
-
-  zenithLightLanceCache = sprites;
-  return sprites;
-}
-
 const PIXEL_SCALE = 3; // Every 1 game pixel = 3x3 crisp screen pixels!
 const OUTLINE = '#141020';
 
@@ -709,12 +597,19 @@ export class GameRenderer {
       this.drawPixelBossOrb(ctx, orb);
     }
 
-    // 8c. Jagged Pixel Chain Lightning Arcs & Zenith Rainbow Boomerang Shockwaves!
+    // 8c. Jagged Pixel Chain Lightning Arcs & Terraria-style Additive Zenith Elliptical Boomerangs!
     for (const bolt of this.engine.lightningBolts) {
       this.drawPixelLightningBolt(ctx, bolt);
     }
-    for (const wave of this.engine.zenithWaves) {
-      this.drawZenithBoomerangWave(ctx, wave);
+    if (this.engine.zenithWaves.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const wave of this.engine.zenithWaves) {
+        this.drawZenithBoomerangWave(ctx, wave);
+      }
+      ctx.restore();
     }
 
     // 8d. Live Held Big-Slash Drag Ribbon (shows your slash path building up!)
@@ -1274,54 +1169,40 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     wave: ZenithBoomerangWave
   ): void {
-    const u = wave.age / Math.max(0.01, wave.duration);
-    if (u >= 1) return;
+    // Ported directly from /Terraria/src/entities/projectiles.ts (zenith_arc),
+    // scaled cleanly to our PIXEL_SCALE = 3 arena canvas with 'lighter' additive glow!
+    const sx = wave.x / PIXEL_SCALE;
+    const sy = wave.y / PIXEL_SCALE;
 
-    const fade = u > 0.88 ? Math.max(0, (1 - u) / 0.12) : 1;
-    if (fade <= 0.02) return;
+    // 1. Draw glowing 12-point elliptical motion ribbon trail (outer color ribbon + bright accent core)
+    if (wave.history.length > 1) {
+      ctx.beginPath();
+      ctx.moveTo(wave.history[0].x / PIXEL_SCALE, wave.history[0].y / PIXEL_SCALE);
+      for (let k = 1; k < wave.history.length; k++) {
+        ctx.lineTo(wave.history[k].x / PIXEL_SCALE, wave.history[k].y / PIXEL_SCALE);
+      }
+      ctx.lineTo(sx, sy);
 
-    const sprites = getZenithLightLanceSprites();
-    const phaseIdx =
-      (wave.hueOffset + Math.floor(this.clock * 28)) % sprites.length;
-    const lanceSprite = sprites[phaseIdx];
+      ctx.strokeStyle = wave.color;
+      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = 0.45;
+      ctx.stroke();
 
-    const hx = Math.round(wave.x / PIXEL_SCALE);
-    const hy = Math.round(wave.y / PIXEL_SCALE);
-    const cosH = Math.cos(wave.headingAngle);
-    const sinH = Math.sin(wave.headingAngle);
-
-    ctx.save();
-
-    // 1. Lightweight translucent curved rainbow wake trail
-    const trail = wave.trail;
-    const nTrail = trail.length;
-    for (let i = 0; i < nTrail; i++) {
-      const frac = (i + 1) / (nTrail + 1);
-      ctx.globalAlpha = fade * frac * 0.22;
-      ctx.fillStyle = trail[i].color;
-      const tx = Math.round(trail[i].x / PIXEL_SCALE);
-      const ty = Math.round(trail[i].y / PIXEL_SCALE);
-      const sz = frac > 0.55 ? 3 : 2;
-      const off = sz >> 1;
-      ctx.fillRect(tx - off, ty - off, sz, sz);
+      ctx.strokeStyle = wave.accentColor;
+      ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.8;
+      ctx.stroke();
     }
 
-    // 2. Single pre-baked 58x19 see-through Rainbow Piercing Beam of Light blit!
-    ctx.globalAlpha = fade * 0.56;
-    ctx.translate(hx, hy);
-    ctx.rotate(wave.headingAngle);
-    ctx.drawImage(lanceSprite, -46, -9);
-    ctx.restore();
-
-    // 3. Translucent 4-point starlight lens-flare cross gleaming at the piercing head!
+    // 2. Glowing legendary sword blade silhouette at the leading head!
+    ctx.globalAlpha = 1;
     ctx.save();
-    ctx.globalAlpha = fade * 0.44;
-    ctx.fillStyle = '#FFFFFF';
-    const flareX = Math.round(hx + cosH * 2.5);
-    const flareY = Math.round(hy + sinH * 2.5);
-    ctx.fillRect(flareX - 5, flareY, 11, 1);
-    ctx.fillRect(flareX, flareY - 5, 1, 11);
-    ctx.fillRect(flareX - 1, flareY - 1, 3, 3);
+    ctx.translate(sx, sy);
+    ctx.rotate(wave.headingAngle);
+    ctx.fillStyle = wave.color;
+    ctx.fillRect(-5.5, -1.5, 11, 3);
+    ctx.fillStyle = wave.accentColor;
+    ctx.fillRect(-4, -0.75, 8.5, 1.5);
     ctx.restore();
   }
 

@@ -58,7 +58,7 @@ function getZenithLightLanceSprites(): HTMLCanvasElement[] {
     const octx = out.getContext('2d')!;
     octx.imageSmoothingEnabled = false;
 
-    // Layer 1: Soft Prismatic Light Bloom Halo (alpha 0.34)
+    // Layer 1: Airy Translucent Prismatic Bloom Veil
     lctx.clearRect(0, 0, W, H);
     for (let x = 1; x <= 56; x++) {
       const s = x / 56;
@@ -73,10 +73,10 @@ function getZenithLightLanceSprites(): HTMLCanvasElement[] {
         lctx.fillRect(x, cy + dy, 1, 1);
       }
     }
-    octx.globalAlpha = 0.34;
+    octx.globalAlpha = 0.22;
     octx.drawImage(layer, 0, 0);
 
-    // Layer 2: Vivid Parallel Prism-Dispersed Rainbow Rays + Supersonic V-Chevron Light Wings (alpha 0.90)
+    // Layer 2: Translucent Prism-Dispersed Rainbow Light Rays + Supersonic V-Chevron Wings
     lctx.clearRect(0, 0, W, H);
     for (let x = 2; x <= 56; x++) {
       const s = x / 56;
@@ -104,18 +104,20 @@ function getZenithLightLanceSprites(): HTMLCanvasElement[] {
         lctx.fillRect(px, py, d < 5 ? 2 : 1, d < 5 ? 2 : 1);
       }
     }
-    octx.globalAlpha = 0.9;
+    octx.globalAlpha = 0.44;
     octx.drawImage(layer, 0, 0);
 
-    // Layer 3: Blinding Pure-White (#FFFFFF) Laser Core Spine & Needle Tip (alpha 1.0)
-    octx.globalAlpha = 1;
-    octx.fillStyle = '#FFFFFF';
+    // Layer 3: Semi-Transparent Photonic White Core Spine & Needle Tip
+    lctx.clearRect(0, 0, W, H);
+    lctx.fillStyle = '#FFFFFF';
     for (let x = 7; x <= 56; x++) {
       const s = x / 56;
       const prof = beamProfile(s);
       const coreHw = x >= 51 ? 0 : Math.max(0, Math.round(1.35 * prof));
-      octx.fillRect(x, cy - coreHw, 1, coreHw * 2 + 1);
+      lctx.fillRect(x, cy - coreHw, 1, coreHw * 2 + 1);
     }
+    octx.globalAlpha = 0.42;
+    octx.drawImage(layer, 0, 0);
 
     sprites.push(out);
   }
@@ -1290,12 +1292,12 @@ export class GameRenderer {
 
     ctx.save();
 
-    // 1. Lightweight curved rainbow wake trail (at most 7 tiny rects — handles curved apex turnaround!)
+    // 1. Lightweight translucent curved rainbow wake trail
     const trail = wave.trail;
     const nTrail = trail.length;
     for (let i = 0; i < nTrail; i++) {
       const frac = (i + 1) / (nTrail + 1);
-      ctx.globalAlpha = fade * frac * 0.48;
+      ctx.globalAlpha = fade * frac * 0.22;
       ctx.fillStyle = trail[i].color;
       const tx = Math.round(trail[i].x / PIXEL_SCALE);
       const ty = Math.round(trail[i].y / PIXEL_SCALE);
@@ -1304,16 +1306,16 @@ export class GameRenderer {
       ctx.fillRect(tx - off, ty - off, sz, sz);
     }
 
-    // 2. Single pre-baked 58x19 3-layer Rainbow Piercing Beam of Light blit!
-    ctx.globalAlpha = fade;
+    // 2. Single pre-baked 58x19 see-through Rainbow Piercing Beam of Light blit!
+    ctx.globalAlpha = fade * 0.56;
     ctx.translate(hx, hy);
     ctx.rotate(wave.headingAngle);
     ctx.drawImage(lanceSprite, -46, -9);
     ctx.restore();
 
-    // 3. Crisp axis-aligned 4-point starlight lens-flare cross gleaming at the piercing head!
+    // 3. Translucent 4-point starlight lens-flare cross gleaming at the piercing head!
     ctx.save();
-    ctx.globalAlpha = fade;
+    ctx.globalAlpha = fade * 0.44;
     ctx.fillStyle = '#FFFFFF';
     const flareX = Math.round(hx + cosH * 2.5);
     const flareY = Math.round(hy + sinH * 2.5);

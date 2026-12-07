@@ -3,8 +3,10 @@ class SoundSynth {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
+  private titanScreamBuf: AudioBuffer | null = null;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bgm: HTMLAudioElement | null = null;
+  private bgmDuckTimer: number | null = null;
   private muted = false;
   private bgmVolume = 0.5;
   private volume = 0.8;
@@ -28,11 +30,16 @@ class SoundSynth {
     return this.bgm;
   }
 
+  private getEffectiveBgmVolume(): number {
+    if (this.muted) return 0;
+    return this.bgmDuckTimer !== null ? this.bgmVolume * 0.18 : this.bgmVolume;
+  }
+
   public startMusic(): void {
     const bgm = this.ensureBgm();
     if (!bgm) return;
     bgm.muted = this.muted;
-    bgm.volume = this.muted ? 0 : this.bgmVolume;
+    bgm.volume = this.getEffectiveBgmVolume();
     if (!this.muted && this.bgmVolume > 0.001 && bgm.paused) {
       void bgm.play().catch(() => {
         // Browser autoplay blocked until first user gesture; subsequent click/key retries.
@@ -44,7 +51,7 @@ class SoundSynth {
     this.bgmVolume = Math.max(0, Math.min(1, vol));
     const bgm = this.ensureBgm();
     if (!bgm) return;
-    bgm.volume = this.muted ? 0 : this.bgmVolume;
+    bgm.volume = this.getEffectiveBgmVolume();
     if (this.bgmVolume <= 0.001) {
       if (!bgm.paused) bgm.pause();
     } else if (!this.muted && bgm.paused) {
@@ -60,7 +67,7 @@ class SoundSynth {
     this.muted = muted;
     if (this.bgm) {
       this.bgm.muted = muted;
-      this.bgm.volume = muted ? 0 : this.bgmVolume;
+      this.bgm.volume = this.getEffectiveBgmVolume();
     }
     if (!muted) {
       this.startMusic();
@@ -602,11 +609,187 @@ class SoundSynth {
     this.scheduleSteelShimmer(ctx, now + 0.03, [220, 311.13, 440], 0.12, 0.18);
   }
 
+  private duckBgmBriefly(durationMs: number): void {
+    const bgm = this.bgm;
+    if (!bgm || this.muted || this.bgmVolume <= 0.001) return;
+    bgm.volume = Math.max(0, this.bgmVolume * 0.18);
+    if (this.bgmDuckTimer !== null) {
+      window.clearTimeout(this.bgmDuckTimer);
+    }
+    this.bgmDuckTimer = window.setTimeout(() => {
+      this.bgmDuckTimer = null;
+      if (this.bgm && !this.muted) {
+        this.bgm.volume = this.bgmVolume;
+      }
+    }, durationMs);
+  }
+
+  private getTitanScreamBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.titanScreamBuf) return this.titanScreamBuf;
+
+    // Synthesizes the iconic Deltarune Chapter 4 Titan / SNES Lavos-style apocalyptic shriek:
+    // tritone-stacked metallic glottal cords + 33Hz reality-tearing FM/AM throat-flutter +
+    // dual sweeping vocal scream formants + 12.5kHz SNES sample-hold bitcrusher + cavernous Dark-World echoes!
+    const sr = ctx.sampleRate;
+    const dur = 2.35;
+    const len = Math.floor(sr * dur);
+    const buf = ctx.createBuffer(1, len, sr);
+    const dry = new Float32Array(len);
+
+    let ph1 = 0;
+    let ph2 = 0;
+    let ph3 = 0;
+    let subPh = 0;
+
+    // Two 2-pole state-variable bandpass resonators for vocal scream formants F1 & F2
+    let f1Low = 0;
+    let f1Band = 0;
+    let f2Low = 0;
+    let f2Band = 0;
+
+    const holdStep = Math.max(1, Math.round(sr / 12800));
+    let heldSample = 0;
+    let rng = 0x13579bdf;
+
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+
+      // 1. Pitch contour: violent 0.10s shriek upward -> warbling plateau -> agonizing downward wail
+      let baseF0: number;
+      if (t < 0.1) {
+        baseF0 = 285 * Math.pow(985 / 285, t / 0.1);
+      } else if (t < 0.88) {
+        const u = (t - 0.1) / 0.78;
+        baseF0 = 985 - u * 165;
+      } else {
+        const u = Math.min(1, (t - 0.88) / 1.35);
+        baseF0 = 820 * Math.pow(215 / 820, Math.pow(u, 0.92));
+      }
+
+      const slowWailVib = 1 + 0.045 * Math.sin(2 * Math.PI * 6.7 * t);
+      const fastTearFm = 1 + 0.115 * Math.sin(2 * Math.PI * (34 - t * 3.5) * t);
+      const f0 = baseF0 * slowWailVib * fastTearFm;
+
+      ph1 = (ph1 + f0 / sr) % 1;
+      ph2 = (ph2 + (f0 * 1.4142) / sr) % 1; // Tritone metallic dissonance!
+      ph3 = (ph3 + (f0 * 2.38) / sr) % 1; // High piercing banshee overtone!
+      subPh = (subPh + ((54 - Math.min(24, t * 11)) / sr)) % 1;
+
+      const saw1 = ph1 * 2 - 1;
+      const pulse2 = (ph2 < 0.36 ? 1 : -1) * 0.72;
+      const saw3 = (ph3 * 2 - 1) * 0.52;
+
+      // Deterministic xorshift white noise for roaring breath & tearing air
+      rng ^= rng << 13;
+      rng ^= rng >>> 17;
+      rng ^= rng << 5;
+      const noise = ((rng & 0xffff) / 32768 - 1) * 0.65;
+
+      const throatGargle = 0.7 + 0.3 * Math.sin(2 * Math.PI * 31.5 * t);
+      const rawExcite = (saw1 + pulse2 + saw3 + noise) * throatGargle;
+
+      // 2. Sweeping Vocal Scream Formants (SVF Bandpass)
+      const fc1 =
+        t < 0.12
+          ? 620 + (t / 0.12) * 580
+          : t < 0.9
+            ? 1200 - ((t - 0.12) / 0.78) * 240
+            : Math.max(420, 960 - ((t - 0.9) / 1.3) * 520);
+      const fc2 =
+        t < 0.12
+          ? 1550 + (t / 0.12) * 1350
+          : t < 0.9
+            ? 2900 - ((t - 0.12) / 0.78) * 650
+            : Math.max(980, 2250 - ((t - 0.9) / 1.3) * 1200);
+
+      const svf1F = Math.min(0.75, 2 * Math.sin((Math.PI * fc1) / sr));
+      const svf1Q = 0.19;
+      f1Low += svf1F * f1Band;
+      const f1High = rawExcite - f1Low - svf1Q * f1Band;
+      f1Band += svf1F * f1High;
+
+      const svf2F = Math.min(0.82, 2 * Math.sin((Math.PI * fc2) / sr));
+      const svf2Q = 0.16;
+      f2Low += svf2F * f2Band;
+      const f2High = rawExcite - f2Low - svf2Q * f2Band;
+      f2Band += svf2F * f2High;
+
+      // 3. Authentic 16-bit SNES sample-and-hold decimation + saturation crunch!
+      if (i % holdStep === 0) {
+        const formantMix = f1Band * 0.62 + f2Band * 0.52 + rawExcite * 0.16;
+        const driven = Math.tanh(formantMix * 2.15);
+        heldSample = Math.round(driven * 28) / 28;
+      }
+
+      // Envelope: razor-fast scream attack -> sustained roar -> haunting decay
+      const env =
+        t < 0.022
+          ? t / 0.022
+          : t < 0.85
+            ? 1.0 - (t - 0.022) * 0.12
+            : Math.pow(Math.max(0, 1 - (t - 0.85) / (dur - 0.85)), 1.55);
+
+      const subRumble = Math.tanh(Math.sin(2 * Math.PI * subPh) * 1.8) * 0.34 * env;
+      dry[i] = heldSample * 0.76 * env + subRumble;
+    }
+
+    // 4. Cavernous Dark-Fountain multi-tap echo + clean peak normalization
+    const out = buf.getChannelData(0);
+    const d1 = Math.floor(sr * 0.165);
+    const d2 = Math.floor(sr * 0.33);
+    const d3 = Math.floor(sr * 0.495);
+    let peak = 0.001;
+
+    for (let i = 0; i < len; i++) {
+      let v = dry[i];
+      if (i >= d1) v += dry[i - d1] * 0.36;
+      if (i >= d2) v += dry[i - d2] * 0.2;
+      if (i >= d3) v += dry[i - d3] * 0.11;
+      out[i] = v;
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+    }
+
+    const norm = 0.9 / peak;
+    for (let i = 0; i < len; i++) {
+      out[i] *= norm;
+    }
+
+    this.titanScreamBuf = buf;
+    return buf;
+  }
+
+  public playTitanScream(playbackRate = 1.0, delaySec = 0, gainLevel = 0.62): void {
+    const ctx = this.ensureContext();
+    const dest = this.out();
+    if (!ctx || !dest) return;
+
+    this.duckBgmBriefly(Math.round((delaySec + 2.25 / Math.max(0.5, playbackRate)) * 1000));
+
+    const buf = this.getTitanScreamBuffer(ctx);
+    const startAt = ctx.currentTime + Math.max(0, delaySec);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = playbackRate;
+    src.playbackRate.setValueAtTime(playbackRate, startAt);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gainLevel, startAt);
+
+    src.connect(g);
+    g.connect(dest);
+    src.start(startAt);
+  }
+
   public playDarkFountainOpen(): void {
     const ctx = this.ensureContext();
     const dest = this.out();
     if (!ctx || !dest) return;
     const now = ctx.currentTime;
+
+    // Duck background music briefly so the Dark Fountain stab & Titan Scream hit with full force!
+    this.duckBgmBriefly(2550);
 
     // 1. Sharp Determination Dirk earth-stab impact
     this.scheduleImpactThud(ctx, now, 210, 26, 0.28, 0.45);
@@ -627,7 +810,7 @@ class SoundSynth {
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, now + 0.06);
-      g.gain.linearRampToValueAtTime(freq === 55 ? 0.22 : 0.14, now + 0.32);
+      g.gain.linearRampToValueAtTime(freq === 55 ? 0.2 : 0.12, now + 0.32);
       g.gain.exponentialRampToValueAtTime(0.0008, now + 1.4);
 
       osc.connect(lp);
@@ -637,22 +820,8 @@ class SoundSynth {
       osc.stop(now + 1.45);
     }
 
-    // 3. Haunting Deltarune-style Fountain crystalline resonance chord
-    const fountainNotes = [220, 329.63, 493.88, 523.25, 659.25, 987.77, 1318.51];
-    fountainNotes.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const t = now + 0.1 + idx * 0.065;
-      osc.frequency.setValueAtTime(f, t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.85);
-      osc.connect(g);
-      g.connect(dest);
-      osc.start(t);
-      osc.stop(t + 0.88);
-    });
+    // 3. Unleash the Deltarune Chapter 4 / Lavos-style ROARING TITAN SCREAM as the Titan emerges!
+    this.playTitanScream(1.0, 0.14, 0.68);
   }
 
   public playTitanSeal(): void {
@@ -660,9 +829,12 @@ class SoundSynth {
     if (!ctx) return;
     const now = ctx.currentTime;
 
+    this.duckBgmBriefly(2200);
+    // Slowed, pitched-down dying Titan cry followed by the serene Dark-Fountain sealing chord!
+    this.playTitanScream(0.74, 0, 0.52);
     this.scheduleImpactThud(ctx, now, 160, 32, 0.22, 0.36);
     const sealNotes = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
-    this.scheduleSteelShimmer(ctx, now + 0.02, sealNotes, 0.09, 0.48);
+    this.scheduleSteelShimmer(ctx, now + 0.38, sealNotes, 0.095, 0.52);
   }
 }
 

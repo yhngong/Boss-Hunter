@@ -534,6 +534,7 @@ export class GameRenderer {
 
     // 8. Chunky Square Pixel Sparks & Pixel Shockwave Rings
     for (const p of this.engine.particles) {
+      if (p.life < 0) continue;
       const t = p.life / p.maxLife;
       if (t >= 1) continue;
       const px = Math.round(p.x / PIXEL_SCALE);

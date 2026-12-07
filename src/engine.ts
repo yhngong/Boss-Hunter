@@ -1187,6 +1187,7 @@ export class GameEngine {
     this.monsters = [titanUnit];
     this.fallbackMonster = titanUnit;
     this.weakSpotCooldown = 0.8;
+    this.spawnTitanRoarShockwaves(fountainX, spawnY - 12, 4, 0.14);
 
     this.showBanner(
       'DARK FOUNTAIN OPENED',
@@ -2261,6 +2262,32 @@ export class GameEngine {
     }
   }
 
+  private spawnTitanRoarShockwaves(
+    rx: number,
+    ry: number,
+    count = 4,
+    initialDelay = 0.14
+  ): void {
+    const colors = ['#ffffff', '#38bdf8', '#ffffff', '#bae6fd'];
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: rx,
+        y: ry,
+        vx: 0,
+        vy: 0,
+        gravity: 0,
+        size: 14,
+        color: colors[i % colors.length],
+        alpha: 0.92,
+        life: -(initialDelay + i * 0.17),
+        maxLife: 0.48,
+        shape: 'ring',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+  }
+
   private triggerBossArmorBreak(m: MonsterInstance, isManualSlash = false): void {
     const mx = m.x;
     const my = m.y;
@@ -2272,6 +2299,19 @@ export class GameEngine {
     this.shakeIntensity = Math.max(this.shakeIntensity, 12);
     this.spawnDeathExplosion(mx, my, '#ffe44d', m.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
+
+    // At 50% HP, the Roaring Titan unleashes a furious mid-fight Deltarune enrage shriek!
+    if (m.isRoaringTitan && m.armorStagesBroken === 2) {
+      sound.playTitanScream(1.16, 0, 0.56);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 20);
+      this.spawnTitanRoarShockwaves(mx, my - 12, 3, 0);
+      this.showBanner(
+        'THE ROARING TITAN SHRIEKS',
+        'Darkness surges violently from the Fountain',
+        '#38bdf8',
+        2.0
+      );
+    }
   }
 
   private onMonsterSlain(slain: MonsterInstance, killingSlashAngle: number): void {
@@ -2355,6 +2395,7 @@ export class GameEngine {
       );
       this.state.relics += titanRelics;
       this.state.totalRelicsEarned += titanRelics;
+      this.spawnTitanRoarShockwaves(killX, killY - 10, 3, 0);
       sound.playTitanSeal();
       this.checkMilestones(false);
       this.spawnEncounter(false);
@@ -3840,6 +3881,7 @@ export class GameEngine {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += clampedDt;
+      if (p.life < 0) continue;
       if (p.shape === 'ring') {
         p.size += clampedDt * 420;
       } else {

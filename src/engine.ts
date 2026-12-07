@@ -2347,6 +2347,16 @@ export class GameEngine {
     const hueOffset = (this.state.stats.totalSlashes * 2) % ZENITH_RAINBOW_PALETTE.length;
     sound.playZenithBoomerangLaunch();
 
+    // Pre-seed a sleek light-lance spine behind start so Frame 1 already launches as an elongated beam of light!
+    const initialTrail: Array<{ x: number; y: number; color: string }> = [];
+    for (let s = 5; s >= 0; s--) {
+      initialTrail.push({
+        x: startX - dirX * s * 9,
+        y: startY - dirY * s * 9,
+        color: ZENITH_RAINBOW_PALETTE[(hueOffset + s) % ZENITH_RAINBOW_PALETTE.length],
+      });
+    }
+
     this.zenithWaves.push({
       x: startX,
       y: startY,
@@ -2365,7 +2375,7 @@ export class GameEngine {
       duration: 0.72,
       hueOffset,
       targetMonster,
-      trail: [],
+      trail: initialTrail,
       hitMap: new Map(),
     });
   }
@@ -2386,10 +2396,70 @@ export class GameEngine {
     return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
   }
 
+  private evaluateZenithBeamPoint(
+    wave: ZenithBoomerangWave,
+    u: number
+  ): { x: number; y: number } {
+    if (u < 0.5) {
+      // Sleek, nearly razor-straight outbound piercing beam of light!
+      const s = Math.max(0, u / 0.5);
+      const t = Math.sin(s * Math.PI * 0.5);
+      let cx = (wave.startX + wave.apexX) * 0.5 + wave.perpX * 16 * wave.curveDir;
+      let cy = (wave.startY + wave.apexY) * 0.5 + wave.perpY * 16 * wave.curveDir;
+      if (wave.targetMonster && wave.targetMonster.hp > 0) {
+        const tx = wave.targetMonster.x + wave.perpX * 10 * wave.curveDir;
+        const ty = wave.targetMonster.y + wave.perpY * 10 * wave.curveDir;
+        cx = cx * 0.4 + tx * 0.6;
+        cy = cy * 0.4 + ty * 0.6;
+      }
+      const inv = 1 - t;
+      return {
+        x: inv * inv * wave.startX + 2 * inv * t * cx + t * t * wave.apexX,
+        y: inv * inv * wave.startY + 2 * inv * t * cy + t * t * wave.apexY,
+      };
+    }
+
+    // Tight boomerang return beam streaking back through live enemies toward your blade!
+    const s = Math.min(1, (u - 0.5) / 0.5);
+    const t = 1 - Math.cos(s * Math.PI * 0.5);
+    const endX =
+      this.cursorVisible && this.cursorX <= this.arena.width
+        ? Math.max(24, Math.min(this.arena.width - 24, this.cursorX * 0.65 + wave.startX * 0.35))
+        : wave.startX;
+    const endY =
+      this.cursorVisible && this.cursorX <= this.arena.width
+        ? Math.max(44, Math.min(this.arena.groundY - 12, this.cursorY * 0.65 + wave.startY * 0.35))
+        : wave.startY;
+
+    const retEnemy =
+      wave.targetMonster && wave.targetMonster.hp > 0
+        ? wave.targetMonster
+        : this.monsters.find((m) => m.hp > 0) ?? null;
+
+    let rcx: number;
+    let rcy: number;
+    if (retEnemy) {
+      const passX = retEnemy.x - wave.perpX * 12 * wave.curveDir;
+      const passY = retEnemy.y - wave.perpY * 12 * wave.curveDir;
+      rcx = 2 * passX - 0.5 * (wave.apexX + endX);
+      rcy = 2 * passY - 0.5 * (wave.apexY + endY);
+    } else {
+      rcx = (wave.apexX + endX) * 0.5 - wave.perpX * 22 * wave.curveDir;
+      rcy = (wave.apexY + endY) * 0.5 - wave.perpY * 22 * wave.curveDir;
+    }
+
+    const inv = 1 - t;
+    return {
+      x: inv * inv * wave.apexX + 2 * inv * t * rcx + t * t * endX,
+      y: inv * inv * wave.apexY + 2 * inv * t * rcy + t * t * endY,
+    };
+  }
+
   private updateZenithBoomerangWaves(dt: number): void {
     for (let i = this.zenithWaves.length - 1; i >= 0; i--) {
       const wave = this.zenithWaves[i];
       if (!wave) continue;
+      const prevAge = wave.age;
       const prevX = wave.x;
       const prevY = wave.y;
       wave.age += dt;
@@ -2399,63 +2469,31 @@ export class GameEngine {
         continue;
       }
 
-      let nextX: number;
-      let nextY: number;
-
-      if (u < 0.5) {
-        // Outbound piercing arc toward & past target enemies!
-        const s = u / 0.5;
-        const t = Math.sin(s * Math.PI * 0.5);
-        let cx = (wave.startX + wave.apexX) * 0.5 + wave.perpX * 36 * wave.curveDir;
-        let cy = (wave.startY + wave.apexY) * 0.5 + wave.perpY * 36 * wave.curveDir;
-        if (wave.targetMonster && wave.targetMonster.hp > 0) {
-          const tx = wave.targetMonster.x + wave.perpX * 20 * wave.curveDir;
-          const ty = wave.targetMonster.y + wave.perpY * 20 * wave.curveDir;
-          cx = cx * 0.45 + tx * 0.55;
-          cy = cy * 0.45 + ty * 0.55;
-        }
-        const inv = 1 - t;
-        nextX = inv * inv * wave.startX + 2 * inv * t * cx + t * t * wave.apexX;
-        nextY = inv * inv * wave.startY + 2 * inv * t * cy + t * t * wave.apexY;
-      } else {
-        // Boomerang return loop curving back through live enemies toward your blade!
-        const s = (u - 0.5) / 0.5;
-        const t = 1 - Math.cos(s * Math.PI * 0.5);
-        const endX =
-          this.cursorVisible && this.cursorX <= this.arena.width
-            ? Math.max(24, Math.min(this.arena.width - 24, this.cursorX * 0.65 + wave.startX * 0.35))
-            : wave.startX;
-        const endY =
-          this.cursorVisible && this.cursorX <= this.arena.width
-            ? Math.max(44, Math.min(this.arena.groundY - 12, this.cursorY * 0.65 + wave.startY * 0.35))
-            : wave.startY;
-
-        const retEnemy =
-          wave.targetMonster && wave.targetMonster.hp > 0
-            ? wave.targetMonster
-            : this.monsters.find((m) => m.hp > 0) ?? null;
-
-        let rcx: number;
-        let rcy: number;
-        if (retEnemy) {
-          // Quadratic Bezier control point chosen so B(0.5) passes right through retEnemy on the opposite curve side!
-          const passX = retEnemy.x - wave.perpX * 16 * wave.curveDir;
-          const passY = retEnemy.y - wave.perpY * 16 * wave.curveDir;
-          rcx = 2 * passX - 0.5 * (wave.apexX + endX);
-          rcy = 2 * passY - 0.5 * (wave.apexY + endY);
-        } else {
-          rcx = (wave.apexX + endX) * 0.5 - wave.perpX * 42 * wave.curveDir;
-          rcy = (wave.apexY + endY) * 0.5 - wave.perpY * 42 * wave.curveDir;
-        }
-
-        const inv = 1 - t;
-        nextX = inv * inv * wave.apexX + 2 * inv * t * rcx + t * t * endX;
-        nextY = inv * inv * wave.apexY + 2 * inv * t * rcy + t * t * endY;
+      // Sub-step 4 spine points per frame so the long rainbow beam of light is 100% seamless!
+      const subSteps = 4;
+      let nextX = prevX;
+      let nextY = prevY;
+      for (let s = 1; s <= subSteps; s++) {
+        const subAge = prevAge + ((wave.age - prevAge) * s) / subSteps;
+        const subU = Math.min(0.999, subAge / wave.duration);
+        const pt = this.evaluateZenithBeamPoint(wave, subU);
+        nextX = pt.x;
+        nextY = pt.y;
+        const subPalIdx =
+          (wave.hueOffset + Math.floor(subAge * 42)) % ZENITH_RAINBOW_PALETTE.length;
+        wave.trail.push({
+          x: pt.x,
+          y: pt.y,
+          color: ZENITH_RAINBOW_PALETTE[subPalIdx],
+        });
+      }
+      while (wave.trail.length > 26) {
+        wave.trail.shift();
       }
 
       const moveDx = nextX - prevX;
       const moveDy = nextY - prevY;
-      if (Math.hypot(moveDx, moveDy) > 0.5) {
+      if (Math.hypot(moveDx, moveDy) > 0.4) {
         wave.headingAngle = Math.atan2(moveDy, moveDx);
       }
       wave.x = nextX;
@@ -2463,11 +2501,23 @@ export class GameEngine {
       wave.spinAngle += dt * 24 * wave.curveDir;
 
       const palIdx =
-        (wave.hueOffset + Math.floor(wave.age * 28)) % ZENITH_RAINBOW_PALETTE.length;
-      const curCol = ZENITH_RAINBOW_PALETTE[palIdx];
-      wave.trail.push({ x: wave.x, y: wave.y, color: curCol });
-      if (wave.trail.length > 10) {
-        wave.trail.shift();
+        (wave.hueOffset + Math.floor(wave.age * 36)) % ZENITH_RAINBOW_PALETTE.length;
+      if (this.particles.length < 165 && Math.random() < 0.48) {
+        this.particles.push({
+          x: wave.x + (Math.random() - 0.5) * 14,
+          y: wave.y + (Math.random() - 0.5) * 14,
+          vx: (Math.random() - 0.5) * 28,
+          vy: (Math.random() - 0.5) * 28,
+          gravity: 0,
+          size: 2,
+          color: Math.random() < 0.35 ? '#FFFFFF' : ZENITH_RAINBOW_PALETTE[palIdx],
+          alpha: 0.9,
+          life: 0,
+          maxLife: 0.18,
+          shape: 'spark',
+          rotation: 0,
+          vRot: 0,
+        });
       }
 
       // Boomerang shockwaves also parry enemy dark projectiles / orbs & slice sky caches in flight!

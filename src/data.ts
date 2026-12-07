@@ -231,7 +231,7 @@ export const SWORD_SKINS: SwordSkinDef[] = [
     id: 'zenith',
     name: 'Zenith',
     subtitle:
-      'Twelve blades converged — boosts of all swords + 50% DMG piercing rainbow boomerang shockwaves',
+      'Twelve blades converged — boosts of all swords + 50% DMG rainbow piercing light beams',
     shape: 'zenith',
     unlockSwordLevel: 0, // Stage 500 milestone exclusive!
     unlockStage: 500,

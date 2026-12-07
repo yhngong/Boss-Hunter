@@ -127,29 +127,40 @@ homeBtn.addEventListener('click', () => {
 // ============================================================================
 
 let isArenaBladeHeld = false;
+let isSpaceBladeHeld = false;
 
 window.addEventListener(
   'pointermove',
   (e) => {
     const overlaysClosed =
       homeScreenEl.classList.contains('hidden') && modalBackdropEl.classList.contains('hidden');
-    engine.updateCursor(e.clientX, e.clientY, isArenaBladeHeld && overlaysClosed);
+    engine.updateCursor(
+      e.clientX,
+      e.clientY,
+      (isArenaBladeHeld || isSpaceBladeHeld) && overlaysClosed
+    );
   },
   { passive: true }
 );
 
 window.addEventListener('pointerup', (e) => {
+  if (!isArenaBladeHeld) return;
   isArenaBladeHeld = false;
-  engine.endBladeHold(e.clientX, e.clientY);
+  if (!isSpaceBladeHeld) {
+    engine.endBladeHold(e.clientX, e.clientY);
+  }
 });
 
 window.addEventListener('pointercancel', () => {
   isArenaBladeHeld = false;
-  engine.endBladeHold();
+  if (!isSpaceBladeHeld) {
+    engine.endBladeHold();
+  }
 });
 
 window.addEventListener('blur', () => {
   isArenaBladeHeld = false;
+  isSpaceBladeHeld = false;
   engine.endBladeHold();
 });
 
@@ -246,9 +257,22 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.code === 'Space') {
+    const isFormField =
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLTextAreaElement;
+    if (isFormField) return;
     e.preventDefault();
+    // Ignore OS key-repeat while Space is held so Space works identically to holding the mouse button!
+    if (e.repeat || isSpaceBladeHeld) return;
+
+    isSpaceBladeHeld = true;
     const ax = engine.cursorVisible ? engine.cursorX : engine.monster.x;
     const ay = engine.cursorVisible ? engine.cursorY : engine.monster.y;
+    if (!isArenaBladeHeld) {
+      engine.beginBladeHold(ax, ay);
+    }
+    engine.updateCursor(ax, ay, true);
     engine.performClickSlash(ax, ay);
     return;
   }
@@ -258,6 +282,18 @@ window.addEventListener('keydown', (e) => {
     if (engine.activateSkill(skillByKey.id)) {
       updateSkillDock();
     }
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code !== 'Space') return;
+  if (!isSpaceBladeHeld) return;
+  e.preventDefault();
+  isSpaceBladeHeld = false;
+  if (!isArenaBladeHeld) {
+    const rx = engine.cursorVisible ? engine.cursorX : undefined;
+    const ry = engine.cursorVisible ? engine.cursorY : undefined;
+    engine.endBladeHold(rx, ry);
   }
 });
 

@@ -299,6 +299,7 @@ export interface StardustGuardianState {
   punchCooldown: number;
   punchCount: number;
   spawnAlpha: number;
+  currentTarget?: MonsterInstance | null;
   afterimages: Array<{
     x: number;
     y: number;

@@ -2621,14 +2621,50 @@ export class GameEngine {
         : this.arena.groundY - 140;
 
     let target: MonsterInstance | null = null;
-    let bestDist = Infinity;
-    for (const m of candidates) {
-      const d = Math.hypot(m.x - refX, m.y - refY);
-      if (d < bestDist) {
-        bestDist = d;
-        target = m;
+    if (candidates.length === 1) {
+      // Only one enemy left — Stardust Guardian still rushes & pummels the lone survivor!
+      target = candidates[0];
+    } else if (candidates.length > 1) {
+      // Compute how actively each enemy is currently being attacked by Zenith's lasers (zenithWaves)
+      const laserPressure = new Map<MonsterInstance, number>();
+      for (const m of candidates) {
+        let pressure = 0;
+        const reach =
+          this.arena.monsterRadius * m.scale * (m.isRoaringTitan ? 1.15 : 0.95) + 42;
+        for (const wave of this.zenithWaves) {
+          if (wave.targetMonster === m) {
+            pressure += 3;
+          } else if (wave.hitMap.has(m)) {
+            pressure += 2;
+          } else if (Math.hypot(m.x - wave.x, m.y - wave.y) <= reach) {
+            pressure += 1;
+          }
+        }
+        laserPressure.set(m, pressure);
+      }
+
+      // Strictly prioritize enemies NOT currently being attacked by Zenith's lasers (pressure === 0);
+      // if every enemy is currently touched by lasers, pick from the least-pressured tier!
+      let minPressure = Infinity;
+      for (const m of candidates) {
+        const p = laserPressure.get(m) ?? 0;
+        if (p < minPressure) minPressure = p;
+      }
+      const priorityPool = candidates.filter((m) => (laserPressure.get(m) ?? 0) === minPressure);
+
+      // Among top-priority unattacked enemies, stick smoothly to current target or nearest to Guardian!
+      let bestScore = Infinity;
+      for (const m of priorityPool) {
+        const distToGuardian = Math.hypot(m.x - g.x, m.y - g.y);
+        const stickyBonus = g.currentTarget === m ? -95 : 0;
+        const score = distToGuardian + stickyBonus;
+        if (score < bestScore) {
+          bestScore = score;
+          target = m;
+        }
       }
     }
+    g.currentTarget = target;
 
     const bob = Math.sin(performance.now() * 0.0045) * 8;
     const prevX = g.x;

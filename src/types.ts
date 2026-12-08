@@ -264,6 +264,27 @@ export interface BlackExplosionState {
   duration: number;
 }
 
+export interface KnightIntroSlashLine {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  age: number;
+  maxAge: number;
+}
+
+export interface RoaringKnightIntroState {
+  active: boolean;
+  x: number;
+  y: number;
+  originX: number;
+  originY: number;
+  age: number;
+  duration: number;
+  cueStep: number;
+  slashLines: KnightIntroSlashLine[];
+}
+
 export interface BossOrb {
   x: number;
   y: number;

@@ -64,6 +64,19 @@ class SoundSynth {
     return this.blackKnifeBgm;
   }
 
+  public getSyncedBlackKnifeTime(): number | null {
+    if (
+      this.activeBgmTrack === 'black_knife' &&
+      this.blackKnifeBgm &&
+      !this.blackKnifeBgm.paused &&
+      !this.blackKnifeBgm.ended &&
+      this.blackKnifeBgm.currentTime > 0
+    ) {
+      return this.blackKnifeBgm.currentTime;
+    }
+    return null;
+  }
+
   private getEffectiveBgmVolume(): number {
     if (this.muted) return 0;
     return this.bgmDuckTimer !== null ? this.bgmVolume * 0.18 : this.bgmVolume;
@@ -1194,6 +1207,59 @@ class SoundSynth {
       0.11,
       0.42
     );
+  }
+
+  public playKnightRiftSlash(pitchScale = 1.0): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Razor-cold dimensional reality slice + crystalline Black-Knife ring
+    this.scheduleImpactThud(ctx, now, 175 * pitchScale, 32, 0.09, 0.24);
+    this.scheduleNoiseSlice(
+      ctx,
+      now,
+      0.085,
+      1450 * pitchScale,
+      3600 * pitchScale,
+      540,
+      1.7,
+      0.26,
+      true
+    );
+    this.scheduleSteelShimmer(
+      ctx,
+      now + 0.006,
+      [293.66 * pitchScale, 415.3 * pitchScale, 880 * pitchScale, 1318.51 * pitchScale],
+      0.058,
+      0.22
+    );
+  }
+
+  public playKnightSingularityImplode(): void {
+    const ctx = this.ensureContext();
+    const dest = this.out();
+    if (!ctx || !dest) return;
+    const now = ctx.currentTime;
+
+    // 0.85s reverse-gravity vacuum whine + dark sub contraction right before the Black Explosion!
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.78);
+    osc.frequency.exponentialRampToValueAtTime(85, now + 0.88);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.exponentialRampToValueAtTime(0.16, now + 0.74);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.89);
+
+    osc.connect(g);
+    g.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.9);
+
+    this.scheduleNoiseSlice(ctx, now + 0.15, 0.68, 220, 2100, 3200, 1.8, 0.22, true);
   }
 
   public playRoaringKnightDefeat(): void {

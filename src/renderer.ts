@@ -418,6 +418,7 @@ export class GameRenderer {
     // Draw all ground shadows first so overlapping jumps layer cleanly!
     for (const m of activeMonsters) {
       if (m.isRoaringTitan) continue;
+      if (m.isRoaringKnight && !this.engine.isRoaringKnightRevealed()) continue;
       const pop = 0.75 + 0.25 * Math.min(1, m.spawnAnim);
       const drawPx = Math.round((m.x + m.recoilX) / PIXEL_SCALE);
       const drawPy = Math.round((m.y + m.recoilY) / PIXEL_SCALE);
@@ -436,7 +437,10 @@ export class GameRenderer {
       );
     }
 
-    // 5a. Roaring Knight Dark Clone Afterimage Trail (behind The Roaring Knight!)
+    // 5a. 5-Second Roaring Knight Cinematic Entrance Rift & Singularity, Dark Clone Trail, and Black Explosion!
+    if (this.engine.roaringKnightIntro.active) {
+      this.drawRoaringKnightIntroSequence(ctx, mr);
+    }
     if (this.engine.roaringKnightClones.length > 0) {
       this.drawRoaringKnightClones(ctx, mr);
     }
@@ -461,6 +465,12 @@ export class GameRenderer {
 
       // The Titan is drawn colossally behind the ground horizon in Step 2b; skip 48x48 foreground draw!
       if (m.isRoaringKnight) {
+        if (!this.engine.isRoaringKnightRevealed()) {
+          continue;
+        }
+        const revealPop = 0.55 + 0.45 * Math.min(1, m.spawnAnim);
+        const kw = Math.max(10, Math.round(mr * 2.1 * m.scale * revealPop * (1 + m.squash)));
+        const kh = Math.max(10, Math.round(mr * 2.1 * m.scale * revealPop * (1 - m.squash * 0.8)));
         const knightPack = getKnightBattleIdleSprites();
         const sprite = m.hitFlash > 0 ? knightPack.flash : knightPack.normal;
         const airLean = Math.max(-0.14, Math.min(0.14, m.vx * 0.00028));
@@ -468,14 +478,14 @@ export class GameRenderer {
         ctx.save();
         ctx.translate(drawPx, drawPy);
         if (airLean !== 0) ctx.rotate(airLean);
-        ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
+        ctx.drawImage(sprite, Math.round(-kw / 2), Math.round(-kh / 2), kw, kh);
         ctx.restore();
 
         // Dark void wisps curling off the Roaring Knight's armor & Black Knife
         for (let ki = 0; ki < 5; ki++) {
           const phase = this.clock * 3.6 + ki * 1.26;
-          const kx = Math.round(drawPx + Math.cos(phase) * (w * 0.36) + 4);
-          const ky = Math.round(drawPy + Math.sin(phase * 1.35) * (h * 0.3));
+          const kx = Math.round(drawPx + Math.cos(phase) * (kw * 0.36) + 4);
+          const ky = Math.round(drawPy + Math.sin(phase * 1.35) * (kh * 0.3));
           ctx.fillStyle = '#94A3B8';
           ctx.fillRect(kx - 1, ky - 1, 3, 3);
           ctx.fillStyle = '#020205';
@@ -816,6 +826,179 @@ export class GameRenderer {
         ctx.fillRect(x, cloudH, 2, 1);
       }
     }
+  }
+
+  private drawRoaringKnightIntroSequence(
+    ctx: CanvasRenderingContext2D,
+    mr: number
+  ): void {
+    const intro = this.engine.roaringKnightIntro;
+    if (!intro.active) return;
+
+    const age = intro.age;
+    const explodeAt = GameEngine.ROARING_KNIGHT_EXPLOSION_SEC;
+    const cx = Math.round(intro.x / PIXEL_SCALE);
+    const cy = Math.round(intro.y / PIXEL_SCALE);
+
+    ctx.save();
+
+    // 1. Criss-crossing monochrome dimensional Black-Knife slash scars across the sky!
+    for (const ln of intro.slashLines) {
+      const lt = ln.age / Math.max(0.01, ln.maxAge);
+      if (lt >= 1) continue;
+      const x0 = ln.x0 / PIXEL_SCALE;
+      const y0 = ln.y0 / PIXEL_SCALE;
+      const x1 = ln.x1 / PIXEL_SCALE;
+      const y1 = ln.y1 / PIXEL_SCALE;
+      const steps = Math.max(8, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+
+      ctx.globalAlpha = Math.min(1, (1 - lt) * 1.35);
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const taper = Math.sin(u * Math.PI);
+        if (taper < 0.06) continue;
+        const px = Math.round(x0 + (x1 - x0) * u);
+        const py = Math.round(y0 + (y1 - y0) * u);
+        const thick = lt < 0.55 && taper > 0.38 ? 3 : taper > 0.2 ? 2 : 1;
+        const off = Math.floor(thick / 2);
+
+        // Silver-slate fracture lip around pitch-black dimensional gash
+        ctx.fillStyle = lt < 0.16 ? '#FFFFFF' : '#94A3B8';
+        ctx.fillRect(px - off - 1, py - off - 1, thick + 2, thick + 2);
+        ctx.fillStyle = '#020205';
+        ctx.fillRect(px - off, py - off, thick, thick);
+      }
+    }
+
+    // Stop drawing pre-explosion singularity once the 4.25s Black Explosion detonates!
+    if (age >= explodeAt) {
+      ctx.restore();
+      return;
+    }
+
+    ctx.globalAlpha = 1;
+    const preProg = Math.max(0, Math.min(1, age / explodeAt));
+    const isPinching = age >= explodeAt - 0.16;
+    const pinchFactor = isPinching
+      ? Math.max(0.08, 1 - (age - (explodeAt - 0.16)) / 0.16)
+      : 1;
+
+    // 2. Jagged vertical Black-Knife reality fissure tearing open the sky (0.00s..4.10s)
+    const riftHalfH = Math.round(
+      Math.min(44, (14 + Math.min(1, age / 0.55) * 30) * pinchFactor)
+    );
+    const riftMaxW = Math.max(1, Math.round((3 + preProg * 7) * pinchFactor));
+    const jitterX = age > 2.8 ? Math.round((Math.random() - 0.5) * 3) : 0;
+
+    for (let dy = -riftHalfH; dy <= riftHalfH; dy++) {
+      const vFrac = 1 - Math.abs(dy) / Math.max(1, riftHalfH);
+      const zig = Math.round(Math.sin(dy * 0.42 + this.clock * 14) * 1.4 * vFrac);
+      const hw = Math.max(0, Math.round(riftMaxW * Math.pow(vFrac, 0.72)));
+      const rx = cx + jitterX + zig;
+      const ry = cy + dy;
+      ctx.fillStyle = (dy + Math.floor(this.clock * 18)) % 3 === 0 ? '#FFFFFF' : '#94A3B8';
+      ctx.fillRect(rx - hw - 1, ry, hw * 2 + 3, 1);
+      ctx.fillStyle = '#010104';
+      ctx.fillRect(rx - hw, ry, hw * 2 + 1, 1);
+    }
+
+    // 3. Swelling unstable Void Singularity + orbiting monochrome dark-matter rings + snapping black lightning!
+    const baseOrbR = age < 0.45 ? (age / 0.45) * 7 : 7 + Math.pow((age - 0.45) / 3.65, 1.15) * 23;
+    const pulse = Math.sin(this.clock * (12 + preProg * 22)) * (1.2 + preProg * 1.6);
+    const orbR = Math.max(2, Math.round((baseOrbR + pulse) * pinchFactor));
+
+    // Orbiting dark-matter rings compressing inward
+    for (let ring = 0; ring < 2; ring++) {
+      const ringR = Math.round(orbR + (6 + ring * 7) * pinchFactor);
+      if (ringR > 3) {
+        const segs = 14 + ring * 6;
+        for (let k = 0; k < segs; k++) {
+          if ((k + ring) % 2 !== 0) continue;
+          const ang =
+            (k / segs) * Math.PI * 2 +
+            this.clock * (ring === 0 ? 4.8 : -3.6) * (1 + preProg);
+          const ox = Math.round(cx + jitterX + Math.cos(ang) * ringR * 1.22);
+          const oy = Math.round(cy + Math.sin(ang) * ringR * 0.72);
+          ctx.fillStyle = '#020206';
+          ctx.fillRect(ox - 1, oy - 1, 3, 3);
+          ctx.fillStyle = k % 4 === 0 ? '#CBD5E1' : '#64748B';
+          ctx.fillRect(ox, oy, 1, 1);
+        }
+      }
+    }
+
+    // Crackling dark lightning tendrils snapping from the unstable void sphere (1.4s..4.1s)
+    if (age >= 1.4 && !isPinching) {
+      const boltCount = age >= 3.1 ? 6 : 4;
+      for (let b = 0; b < boltCount; b++) {
+        const baseAng =
+          (b / boltCount) * Math.PI * 2 + Math.floor(this.clock * 16) * 0.77;
+        let bx = cx + jitterX + Math.cos(baseAng) * (orbR * 0.8);
+        let by = cy + Math.sin(baseAng) * (orbR * 0.8);
+        const reach = 10 + preProg * 18;
+        for (let step = 1; step <= 4; step++) {
+          const jitterAng = baseAng + Math.sin(step * 2.7 + this.clock * 28 + b) * 0.48;
+          const nx = bx + Math.cos(jitterAng) * (reach / 4);
+          const ny = by + Math.sin(jitterAng) * (reach / 4);
+          const ix = Math.round(nx);
+          const iy = Math.round(ny);
+          ctx.fillStyle = '#020205';
+          ctx.fillRect(ix - 1, iy - 1, 3, 3);
+          ctx.fillStyle = step === 4 ? '#FFFFFF' : '#94A3B8';
+          ctx.fillRect(ix, iy, 1, 1);
+          bx = nx;
+          by = ny;
+        }
+      }
+    }
+
+    // Pitch-black abyssal singularity sphere
+    for (let dy = -orbR - 1; dy <= orbR + 1; dy++) {
+      for (let dx = -orbR - 1; dx <= orbR + 1; dx++) {
+        const d = Math.hypot(dx, dy);
+        if (d > orbR + 0.9) continue;
+        ctx.fillStyle =
+          d >= orbR - 0.85
+            ? (dx + dy + Math.floor(this.clock * 16)) % 2 === 0
+              ? '#CBD5E1'
+              : '#64748B'
+            : '#020205';
+        ctx.fillRect(cx + jitterX + dx, cy + dy, 1, 1);
+      }
+    }
+
+    // 4. Act III (3.20s..4.15s): Ominous lurking Knight shadow & razor-white visor/blade gleam inside the darkness!
+    if (age >= 3.2) {
+      const glintAlpha = Math.min(1, (age - 3.2) / 0.35);
+      const knightPack = getKnightBattleIdleSprites();
+      const shadowSize = Math.max(16, Math.round(mr * 2.1 * 0.72 * pinchFactor));
+      ctx.save();
+      ctx.globalAlpha = glintAlpha * 0.72;
+      ctx.drawImage(
+        knightPack.darkCloneDeep,
+        Math.round(cx + jitterX - shadowSize / 2),
+        Math.round(cy - shadowSize / 2),
+        shadowSize,
+        shadowSize
+      );
+      ctx.restore();
+
+      // Piercing white horizontal Deltarune visor eye-slit + cross-star flash right before detonation!
+      const gx = cx + jitterX - 2;
+      const gy = cy - Math.round(orbR * 0.28);
+      const flareSpan = isPinching ? 18 : Math.round(6 + glintAlpha * 7);
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(gx - flareSpan - 1, gy, flareSpan * 2 + 3, 1);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(gx - flareSpan + 2, gy, flareSpan * 2 - 3, 1);
+      ctx.fillRect(gx - 2, gy - 1, 5, 3);
+      if (isPinching) {
+        ctx.fillRect(cx + jitterX, cy - 15, 1, 31);
+        ctx.fillRect(cx + jitterX - 15, cy, 31, 1);
+      }
+    }
+
+    ctx.restore();
   }
 
   private drawRoaringKnightBlackExplosion(

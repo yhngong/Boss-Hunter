@@ -1661,6 +1661,8 @@ function updateFastHud(): void {
   const biome = getBiomeForStage(stage);
 
   const knightActive = engine.isRoaringKnightActive();
+  const knightIntro = engine.isRoaringKnightIntroPlaying();
+  const knightRevealed = engine.isRoaringKnightRevealed();
   biomeLabelEl.textContent = engine.darkFountain.active
     ? 'THE ROARING'
     : knightActive
@@ -1668,8 +1670,9 @@ function updateFastHud(): void {
       : biome.name;
   stageCurrEl.textContent = `STAGE ${stage}`;
 
-  monsterNameEl.textContent = m.name;
-  monsterEpithetEl.textContent = m.epithet;
+  monsterNameEl.textContent = knightIntro && !knightRevealed ? '???' : m.name;
+  monsterEpithetEl.textContent =
+    knightIntro && !knightRevealed ? 'A Black Knife tears through reality...' : m.epithet;
 
   const waves = engine.getWavesPerStage();
   if (m.isBoss) {
@@ -1681,12 +1684,30 @@ function updateFastHud(): void {
           ? 'WORLD BOSS'
           : 'BOSS';
     waveBadgeEl.classList.add('boss-mode');
-    hpBarOuterEl.classList.remove('hidden');
-    hpBarOuterEl.classList.add('boss-hp');
 
-    const hpPct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 0;
-    hpBarFillEl.style.width = `${hpPct}%`;
-    hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
+    if (knightIntro && !knightRevealed) {
+      hpBarOuterEl.classList.add('hidden');
+      hpBarTextEl.textContent = '';
+    } else {
+      hpBarOuterEl.classList.remove('hidden');
+      hpBarOuterEl.classList.add('boss-hp');
+
+      const introFillScale =
+        knightIntro && knightRevealed
+          ? Math.max(
+              0.05,
+              Math.min(
+                1,
+                (engine.roaringKnightIntro.age - GameEngine.ROARING_KNIGHT_EXPLOSION_SEC) /
+                  (GameEngine.ROARING_KNIGHT_INTRO_SEC - GameEngine.ROARING_KNIGHT_EXPLOSION_SEC)
+              )
+            )
+          : 1;
+      const hpPct =
+        m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100 * introFillScale)) : 0;
+      hpBarFillEl.style.width = `${hpPct}%`;
+      hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
+    }
 
     if (m.isRoaringTitan || m.isRoaringKnight) {
       // You must defeat The Titan or The Roaring Knight — no timer escape or fleeing!

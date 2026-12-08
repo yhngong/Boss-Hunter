@@ -40,6 +40,7 @@ import {
   Particle,
   QueuedEchoSlash,
   RoaringKnightClone,
+  RoaringKnightIntroState,
   SaveData,
   SkillId,
   SkillRuntimeState,
@@ -136,6 +137,19 @@ export class GameEngine {
     age: 0,
     duration: 0.95,
   };
+  public roaringKnightIntro: RoaringKnightIntroState = {
+    active: false,
+    x: 450,
+    y: 235,
+    originX: 450,
+    originY: 250,
+    age: 0,
+    duration: 5.0,
+    cueStep: 0,
+    slashLines: [],
+  };
+  public static readonly ROARING_KNIGHT_INTRO_SEC = 5.0;
+  public static readonly ROARING_KNIGHT_EXPLOSION_SEC = 4.25;
   private knightCloneAccum = 0;
   private knightVolleyParity = 0;
   private echoQueue: QueuedEchoSlash[] = [];
@@ -335,6 +349,17 @@ export class GameEngine {
     this.darkFountain = { active: false, x: 450, y: 385, openTimer: 0, age: 0 };
     this.roaringKnightClones = [];
     this.blackExplosion = { active: false, x: 450, y: 250, age: 0, duration: 0.95 };
+    this.roaringKnightIntro = {
+      active: false,
+      x: 450,
+      y: 235,
+      originX: 450,
+      originY: 250,
+      age: 0,
+      duration: GameEngine.ROARING_KNIGHT_INTRO_SEC,
+      cueStep: 0,
+      slashLines: [],
+    };
     this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     this.spawnEncounter(false);
     this.markUiDirty();
@@ -850,6 +875,17 @@ export class GameEngine {
 
   public isRoaringKnightActive(): boolean {
     return this.monsters.some((m) => m && m.hp > 0 && Boolean(m.isRoaringKnight));
+  }
+
+  public isRoaringKnightIntroPlaying(): boolean {
+    return this.roaringKnightIntro.active && this.isRoaringKnightActive();
+  }
+
+  public isRoaringKnightRevealed(): boolean {
+    return (
+      !this.roaringKnightIntro.active ||
+      this.roaringKnightIntro.age >= GameEngine.ROARING_KNIGHT_EXPLOSION_SEC
+    );
   }
 
   public challengeBoss(): void {
@@ -1600,6 +1636,7 @@ export class GameEngine {
     for (const m of this.monsters) {
       if (m.hp <= 0) continue;
       if (m.isRoaringTitan && y > this.arena.groundY + 12) continue;
+      if (m.isRoaringKnight && this.roaringKnightIntro.active) continue;
       const reach = this.arena.monsterRadius * m.scale * 1.32 + extraPad;
       const d = Math.hypot(x - m.x, y - m.y);
       if (d <= reach && d < bestDist) {
@@ -2643,9 +2680,13 @@ export class GameEngine {
       }
     }
 
-    // Find live enemies (wait for The Titan to start rising before rushing it!)
+    // Find live enemies (wait for The Titan to start rising & Roaring Knight's 5s entrance to finish!)
     const candidates = this.monsters.filter(
-      (m) => m && m.hp > 0 && (!m.isRoaringTitan || this.getTitanRiseProgress() > 0.12)
+      (m) =>
+        m &&
+        m.hp > 0 &&
+        (!m.isRoaringTitan || this.getTitanRiseProgress() > 0.12) &&
+        (!m.isRoaringKnight || !this.roaringKnightIntro.active)
     );
 
     const refX =
@@ -2868,6 +2909,7 @@ export class GameEngine {
   ): void {
     const m = targetMonster ?? this.monsters[0];
     if (!m || m.hp <= 0) return;
+    if (m.isRoaringKnight && this.roaringKnightIntro.active) return;
 
     m.hp = Math.max(0, m.hp - amount);
     if (isManualSlash) {
@@ -3049,73 +3091,131 @@ export class GameEngine {
     }
   }
 
+  private spawnIntroImplosionMotes(cx: number, cy: number, count: number, radius = 190): void {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length > 220) break;
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const dist = radius * (0.68 + Math.random() * 0.42);
+      const travelSec = 0.34 + Math.random() * 0.16;
+      const px = cx + Math.cos(ang) * dist;
+      const py = cy + Math.sin(ang) * dist * 0.78;
+      this.particles.push({
+        x: px,
+        y: py,
+        vx: (cx - px) / travelSec,
+        vy: (cy - py) / travelSec,
+        gravity: 0,
+        size: 3.5 + Math.random() * 3,
+        color: i % 3 === 0 ? '#cbd5e1' : i % 3 === 1 ? '#64748b' : '#020206',
+        alpha: 0.95,
+        life: 0,
+        maxLife: travelSec,
+        shape: 'shard',
+        rotation: ang,
+        vRot: (Math.random() - 0.5) * 10,
+      });
+    }
+  }
+
+  private spawnIntroPhantomBlitz(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    pitch: number
+  ): void {
+    sound.playKnightRiftSlash(pitch);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 16);
+    this.roaringKnightIntro.slashLines.push({
+      x0,
+      y0,
+      x1,
+      y1,
+      age: 0,
+      maxAge: 1.55,
+    });
+
+    // Streak 7 high-speed dark clones of The Roaring Knight along the blitz trajectory!
+    const steps = 7;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const lean = Math.max(-0.18, Math.min(0.18, dx * 0.0005));
+    for (let i = 0; i < steps; i++) {
+      const u = i / (steps - 1);
+      this.roaringKnightClones.unshift({
+        x: x0 + dx * u,
+        y: y0 + dy * u,
+        vx: (dx / Math.max(1, Math.hypot(dx, dy))) * 95,
+        vy: (dy / Math.max(1, Math.hypot(dx, dy))) * 65 - 12,
+        scale: 0.72,
+        squash: -0.1,
+        lean,
+        age: (1 - u) * 0.16,
+        maxAge: 0.56,
+      });
+    }
+    while (this.roaringKnightClones.length > 24) {
+      this.roaringKnightClones.pop();
+    }
+  }
+
   public summonRoaringKnightFromBlackExplosion(rawX: number, rawY: number): void {
-    const minX = Math.max(135, Math.round(this.arena.width * 0.22));
-    const maxX = Math.max(minX + 40, Math.round(this.arena.width * 0.78));
-    const spawnX = Math.max(minX, Math.min(maxX, Math.round(rawX)));
-    const minY = Math.max(150, Math.round(this.arena.height * 0.28));
-    const maxY = Math.max(minY + 25, Math.round(this.arena.groundY - 115));
-    const spawnY = Math.max(minY, Math.min(maxY, Math.round(rawY)));
+    // Center the 5-second Black-Knife singularity & climax Black Explosion prominently in the arena sky!
+    const centerX = Math.round(
+      this.arena.width * 0.5 +
+        Math.max(-90, Math.min(90, (rawX - this.arena.width * 0.5) * 0.35))
+    );
+    const minY = Math.max(142, Math.round(this.arena.height * 0.24));
+    const maxY = Math.max(minY + 24, Math.round(this.arena.groundY - 120));
+    const centerY = Math.max(
+      minY,
+      Math.min(maxY, Math.round(this.arena.groundY - 148))
+    );
 
     this.groundCrack = null;
     this.bossOrbs = [];
     this.bossTimer = 0;
-    this.bossOrbCooldown = 0.42;
+    this.bossOrbCooldown = 0.28;
     this.roaringKnightClones = [];
     this.knightCloneAccum = 0;
     this.knightVolleyParity = 0;
+    this.blackExplosion.active = false;
+    this.bannerTimer = 0;
 
-    // Trigger massive Black Explosion + BlackKnifeTobyFox.m4a boss music!
-    this.blackExplosion = {
+    // Begin the 5.0-second cinematic Black Knife entrance synchronized to BlackKnifeTobyFox.m4a's 6-bar intro!
+    this.roaringKnightIntro = {
       active: true,
-      x: spawnX,
-      y: spawnY,
+      x: centerX,
+      y: centerY,
+      originX: Math.round(rawX),
+      originY: Math.round(rawY),
       age: 0,
-      duration: 0.95,
+      duration: GameEngine.ROARING_KNIGHT_INTRO_SEC,
+      cueStep: 1,
+      slashLines: [
+        {
+          x0: Math.round(rawX),
+          y0: Math.round(rawY),
+          x1: centerX,
+          y1: centerY,
+          age: 0,
+          maxAge: 1.35,
+        },
+        {
+          x0: centerX,
+          y0: Math.max(48, centerY - 118),
+          x1: centerX,
+          y1: Math.min(this.arena.groundY - 18, centerY + 118),
+          age: 0,
+          maxAge: 2.1,
+        },
+      ],
     };
-    sound.playBlackExplosion();
-    sound.startRoaringKnightMusic();
-    this.shakeIntensity = Math.max(this.shakeIntensity, 28);
 
-    // 4 concentric black & slate-gray shockwave rings + dense pitch-black void explosion burst!
-    const ringColors = ['#020205', '#94a3b8', '#020205', '#cbd5e1'];
-    for (let rIdx = 0; rIdx < 4; rIdx++) {
-      this.particles.push({
-        x: spawnX,
-        y: spawnY,
-        vx: 0,
-        vy: 0,
-        gravity: 0,
-        size: 16 + rIdx * 8,
-        color: ringColors[rIdx],
-        alpha: 0.95,
-        life: -(rIdx * 0.08),
-        maxLife: 0.46,
-        shape: 'ring',
-        rotation: 0,
-        vRot: 0,
-      });
-    }
-    for (let i = 0; i < 52; i++) {
-      if (this.particles.length > 220) break;
-      const ang = (i / 52) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
-      const spd = 95 + Math.random() * 340;
-      this.particles.push({
-        x: spawnX + (Math.random() - 0.5) * 24,
-        y: spawnY + (Math.random() - 0.5) * 24,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 35,
-        gravity: 160,
-        size: 5 + Math.random() * 6,
-        color: i % 4 === 0 ? '#94a3b8' : i % 4 === 2 ? '#334155' : '#030308',
-        alpha: 1,
-        life: 0,
-        maxLife: 0.48 + Math.random() * 0.34,
-        shape: 'shard',
-        rotation: ang,
-        vRot: (Math.random() - 0.5) * 14,
-      });
-    }
+    sound.startRoaringKnightMusic();
+    sound.playKnightRiftSlash(0.92);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 14);
+    this.spawnIntroImplosionMotes(centerX, centerY, 22, 200);
 
     const stage = this.state.stage;
     const baseHp = getMonsterBaseHp(stage);
@@ -3130,18 +3230,17 @@ export class GameEngine {
     );
 
     const scale = 0.72;
-    const launchDir = spawnX > this.arena.width * 0.5 ? -1 : 1;
 
     const knightUnit: MonsterInstance = {
       name: 'The Roaring Knight',
       epithet: `Stage ${stage} Black Knife Sovereign`,
       archetype: 'roaring_knight',
-      x: spawnX,
-      y: spawnY,
-      vx: launchDir * 480,
-      vy: -115,
+      x: centerX,
+      y: centerY,
+      vx: 0,
+      vy: 0,
       inAir: true,
-      jumpCooldown: 0.36,
+      jumpCooldown: 0.25,
       crouchTimer: 0,
       usedMidAirHop: false,
       hp: knightMaxHp,
@@ -3163,38 +3262,219 @@ export class GameEngine {
       stunTimer: 0,
       recoilX: 0,
       recoilY: 0,
-      squash: -0.06,
-      spawnAnim: 0.25,
+      squash: 0,
+      spawnAnim: 0,
       armorStagesBroken: 0,
       wounds: [],
       weakSpot: null,
     };
 
-    // Seed immediate dark clones fanning out of the black explosion!
-    for (let c = 1; c <= 5; c++) {
-      this.roaringKnightClones.push({
-        x: spawnX + c * 14,
-        y: spawnY - c * 4,
-        vx: 72 + c * 16,
-        vy: -18 - c * 5,
-        scale,
-        squash: 0,
-        lean: 0,
-        age: c * 0.055,
-        maxAge: 0.54,
-      });
-    }
-
     this.monsters = [knightUnit];
     this.fallbackMonster = knightUnit;
-    this.weakSpotCooldown = 1.6;
-    this.showBanner(
-      'THE ROARING KNIGHT',
-      'Emerged from the Black Explosion - Defeat It!',
-      '#cbd5e1',
-      2.7
-    );
+    this.weakSpotCooldown = 5.8;
     this.markUiDirty();
+  }
+
+  private updateRoaringKnightIntro(rawDt: number): void {
+    const intro = this.roaringKnightIntro;
+    if (!intro.active) return;
+
+    const syncedTime = sound.getSyncedBlackKnifeTime();
+    if (
+      syncedTime !== null &&
+      syncedTime >= intro.age - 0.05 &&
+      syncedTime < intro.duration + 0.6
+    ) {
+      intro.age = Math.max(intro.age + rawDt * 0.5, syncedTime);
+    } else {
+      intro.age += rawDt;
+    }
+
+    for (let i = intro.slashLines.length - 1; i >= 0; i--) {
+      intro.slashLines[i].age += rawDt;
+      if (intro.slashLines[i].age >= intro.slashLines[i].maxAge) {
+        intro.slashLines.splice(i, 1);
+      }
+    }
+
+    const cx = intro.x;
+    const cy = intro.y;
+    const age = intro.age;
+    const spanX = Math.min(265, Math.round(this.arena.width * 0.31));
+    const spanY = Math.min(108, Math.round((this.arena.groundY - 90) * 0.28));
+
+    // Continuous subtle dark suction motes during Acts I-III (0.00s..4.05s)
+    if (age < 4.05 && Math.random() < rawDt * 18) {
+      this.spawnIntroImplosionMotes(cx, cy, 2, 165 + age * 22);
+    }
+
+    // 0.80s (Bar 2): Diagonal Reality Rift X-Tear!
+    if (intro.cueStep === 1 && age >= 0.8) {
+      intro.cueStep = 2;
+      sound.playKnightRiftSlash(1.06);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 15);
+      intro.slashLines.push(
+        {
+          x0: cx - Math.round(spanX * 0.62),
+          y0: cy - Math.round(spanY * 0.85),
+          x1: cx + Math.round(spanX * 0.62),
+          y1: cy + Math.round(spanY * 0.85),
+          age: 0,
+          maxAge: 1.75,
+        },
+        {
+          x0: cx + Math.round(spanX * 0.62),
+          y0: cy - Math.round(spanY * 0.85),
+          x1: cx - Math.round(spanX * 0.62),
+          y1: cy + Math.round(spanY * 0.85),
+          age: 0,
+          maxAge: 1.75,
+        }
+      );
+      this.spawnIntroImplosionMotes(cx, cy, 18, 210);
+    }
+
+    // 1.65s (Bar 3): Phantom Dark-Clone Blitz #1 (Top-Left -> Bottom-Right)!
+    if (intro.cueStep === 2 && age >= 1.65) {
+      intro.cueStep = 3;
+      this.spawnIntroPhantomBlitz(cx - spanX, cy - spanY, cx + spanX, cy + spanY * 0.8, 1.16);
+    }
+
+    // 2.05s: Phantom Dark-Clone Blitz #2 (Top-Right -> Bottom-Left)!
+    if (intro.cueStep === 3 && age >= 2.05) {
+      intro.cueStep = 4;
+      this.spawnIntroPhantomBlitz(cx + spanX, cy - spanY * 0.85, cx - spanX, cy + spanY * 0.85, 1.25);
+    }
+
+    // 2.45s (Bar 4): Phantom Dark-Clone Blitz #3 (Wide Horizontal Black-Knife Cleave)!
+    if (intro.cueStep === 4 && age >= 2.45) {
+      intro.cueStep = 5;
+      this.spawnIntroPhantomBlitz(
+        Math.max(48, cx - Math.round(spanX * 1.18)),
+        cy + 14,
+        Math.min(this.arena.width - 48, cx + Math.round(spanX * 1.18)),
+        cy - 14,
+        1.34
+      );
+    }
+
+    // 2.85s: Phantom Dark-Clone Blitz #4 (Steep Skyward-to-Abyss Plunge)!
+    if (intro.cueStep === 5 && age >= 2.85) {
+      intro.cueStep = 6;
+      this.spawnIntroPhantomBlitz(
+        cx + Math.round(spanX * 0.36),
+        Math.max(54, cy - Math.round(spanY * 1.25)),
+        cx - Math.round(spanX * 0.36),
+        Math.min(this.arena.groundY - 24, cy + Math.round(spanY * 1.18)),
+        1.45
+      );
+    }
+
+    // 3.35s (Bar 5): Unstable Singularity Charge, Watching Visor Glint & Violent Vacuum Implosion!
+    if (intro.cueStep === 6 && age >= 3.35) {
+      intro.cueStep = 7;
+      sound.playKnightSingularityImplode();
+      this.spawnIntroImplosionMotes(cx, cy, 34, 240);
+    }
+
+    if (age >= 3.35 && age < GameEngine.ROARING_KNIGHT_EXPLOSION_SEC) {
+      const chargeProg = (age - 3.35) / (GameEngine.ROARING_KNIGHT_EXPLOSION_SEC - 3.35);
+      this.shakeIntensity = Math.max(this.shakeIntensity, 6 + chargeProg * 11);
+    }
+
+    // 4.25s (Bar 6 Climax): COLOSSAL ARENA-WIDE BLACK EXPLOSION + THE ROARING KNIGHT REVEAL!
+    if (intro.cueStep === 7 && age >= GameEngine.ROARING_KNIGHT_EXPLOSION_SEC) {
+      intro.cueStep = 8;
+      this.blackExplosion = {
+        active: true,
+        x: cx,
+        y: cy,
+        age: 0,
+        duration: 1.05,
+      };
+      sound.playBlackExplosion();
+      this.shakeIntensity = Math.max(this.shakeIntensity, 34);
+
+      const ringColors = ['#020205', '#cbd5e1', '#020205', '#94a3b8', '#020205'];
+      for (let rIdx = 0; rIdx < ringColors.length; rIdx++) {
+        this.particles.push({
+          x: cx,
+          y: cy,
+          vx: 0,
+          vy: 0,
+          gravity: 0,
+          size: 14 + rIdx * 9,
+          color: ringColors[rIdx],
+          alpha: 0.96,
+          life: -(rIdx * 0.07),
+          maxLife: 0.54,
+          shape: 'ring',
+          rotation: 0,
+          vRot: 0,
+        });
+      }
+      for (let i = 0; i < 64; i++) {
+        if (this.particles.length > 245) break;
+        const ang = (i / 64) * Math.PI * 2 + (Math.random() - 0.5) * 0.14;
+        const spd = 115 + Math.random() * 390;
+        this.particles.push({
+          x: cx + (Math.random() - 0.5) * 20,
+          y: cy + (Math.random() - 0.5) * 20,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 35,
+          gravity: 150,
+          size: 5 + Math.random() * 6.5,
+          color: i % 4 === 0 ? '#cbd5e1' : i % 4 === 2 ? '#475569' : '#020206',
+          alpha: 1,
+          life: 0,
+          maxLife: 0.52 + Math.random() * 0.36,
+          shape: 'shard',
+          rotation: ang,
+          vRot: (Math.random() - 0.5) * 14,
+        });
+      }
+
+      // Fan 8 dark afterimage clones radially outward from the Black Explosion heart!
+      for (let c = 0; c < 8; c++) {
+        const ang = (c / 8) * Math.PI * 2;
+        this.roaringKnightClones.push({
+          x: cx + Math.cos(ang) * 12,
+          y: cy + Math.sin(ang) * 9,
+          vx: Math.cos(ang) * 155 + 45,
+          vy: Math.sin(ang) * 115 - 15,
+          scale: 0.72,
+          squash: 0,
+          lean: 0,
+          age: 0.04,
+          maxAge: 0.62,
+        });
+      }
+
+      this.showBanner(
+        'THE ROARING KNIGHT',
+        'Emerged from the Black Explosion - Defeat It!',
+        '#cbd5e1',
+        2.7
+      );
+      this.markUiDirty();
+    }
+
+    // 5.00s (Bar 7 Main Beat Drop in BlackKnifeTobyFox.m4a): Unleash radial Gray Starburst & launch into combat!
+    if (age >= intro.duration) {
+      intro.active = false;
+      intro.slashLines = [];
+      const knight = this.monsters.find((m) => m && m.hp > 0 && m.isRoaringKnight);
+      if (knight) {
+        const launchDir = Math.random() < 0.5 ? -1 : 1;
+        knight.vx = launchDir * 620;
+        knight.vy = -125;
+        knight.jumpCooldown = 0.34;
+        knight.spawnAnim = 1;
+        this.spawnKnightGrayProjectileVolley(knight, 10, true);
+        this.bossOrbCooldown = 0.28;
+      }
+      this.markUiDirty();
+    }
   }
 
   private spawnKnightGrayProjectileVolley(
@@ -3394,6 +3674,8 @@ export class GameEngine {
       sound.stopRoaringKnightMusic();
       sound.playRoaringKnightDefeat();
       this.roaringKnightClones = [];
+      this.roaringKnightIntro.active = false;
+      this.roaringKnightIntro.slashLines = [];
       this.bossOrbs = [];
       this.blackExplosion = {
         active: true,
@@ -3898,6 +4180,8 @@ export class GameEngine {
     this.darkFountain.openTimer = 0;
     this.roaringKnightClones = [];
     this.blackExplosion.active = false;
+    this.roaringKnightIntro.active = false;
+    this.roaringKnightIntro.slashLines = [];
     this.groundCrack = null;
     this.state.stage = cleanStage;
     if (cleanStage > this.state.highestStage) {
@@ -4003,6 +4287,8 @@ export class GameEngine {
   }
 
   public devSlayCurrentEncounter(): void {
+    this.roaringKnightIntro.active = false;
+    this.roaringKnightIntro.slashLines = [];
     const targets = [...this.monsters];
     for (const m of targets) {
       if (m.hp > 0) {
@@ -4080,6 +4366,17 @@ export class GameEngine {
     this.darkFountain = { active: false, x: 450, y: 385, openTimer: 0, age: 0 };
     this.roaringKnightClones = [];
     this.blackExplosion = { active: false, x: 450, y: 250, age: 0, duration: 0.95 };
+    this.roaringKnightIntro = {
+      active: false,
+      x: 450,
+      y: 235,
+      originX: 450,
+      originY: 250,
+      age: 0,
+      duration: GameEngine.ROARING_KNIGHT_INTRO_SEC,
+      cueStep: 0,
+      slashLines: [],
+    };
     sound.stopDarkFountainOpenAudio();
     sound.stopRoaringKnightMusic();
     this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
@@ -4175,6 +4472,22 @@ export class GameEngine {
 
     // The Roaring Knight (Deltarune Ch. 3): smaller, nimble swordsman darting & dashing rapidly across the sky!
     if (m.isRoaringKnight) {
+      if (this.roaringKnightIntro.active) {
+        m.x = this.roaringKnightIntro.x;
+        m.y = this.roaringKnightIntro.y + Math.sin(this.roaringKnightIntro.age * 4.5) * 4;
+        m.vx = 0;
+        m.vy = 0;
+        m.inAir = true;
+        if (this.roaringKnightIntro.age >= GameEngine.ROARING_KNIGHT_EXPLOSION_SEC) {
+          m.spawnAnim = Math.min(
+            1,
+            (this.roaringKnightIntro.age - GameEngine.ROARING_KNIGHT_EXPLOSION_SEC) / 0.55
+          );
+        } else {
+          m.spawnAnim = 0;
+        }
+        return;
+      }
       const r = this.arena.monsterRadius * m.scale;
       const minX = Math.max(106, r * 1.15);
       const maxX = Math.max(minX + 60, this.arena.width - Math.max(88, r * 0.94));
@@ -4489,7 +4802,7 @@ export class GameEngine {
   }
 
   private spawnWeakSpot(): void {
-    if (this.monsters.length === 0) return;
+    if (this.monsters.length === 0 || this.isRoaringKnightIntroPlaying()) return;
     const target = this.monsters[Math.floor(Math.random() * this.monsters.length)];
     const radarActive = this.state.skills.weakpoint_radar.activeRemaining > 0;
     const baseR = target.isBoss ? (radarActive ? 26 : 22) : radarActive ? 17 : 14;
@@ -4562,6 +4875,9 @@ export class GameEngine {
         this.blackExplosion.active = false;
       }
     }
+    if (this.roaringKnightIntro.active) {
+      this.updateRoaringKnightIntro(rawDt);
+    }
     // Update & emit The Roaring Knight's iconic Deltarune Chapter 3 Dark Clone Trail!
     for (let i = this.roaringKnightClones.length - 1; i >= 0; i--) {
       const cl = this.roaringKnightClones[i];
@@ -4573,7 +4889,7 @@ export class GameEngine {
       }
     }
     const activeKnight = this.monsters.find((m) => m && m.hp > 0 && m.isRoaringKnight);
-    if (activeKnight) {
+    if (activeKnight && this.isRoaringKnightRevealed()) {
       const kSpeed = Math.hypot(activeKnight.vx, activeKnight.vy);
       const cloneInterval = kSpeed > 340 ? 0.021 : 0.033;
       this.knightCloneAccum += rawDt;
@@ -4744,7 +5060,8 @@ export class GameEngine {
         st.level > 0 &&
         st.cooldownRemaining <= 0 &&
         st.activeRemaining <= 0 &&
-        this.monsters.length > 0
+        this.monsters.length > 0 &&
+        !this.isRoaringKnightIntroPlaying()
       ) {
         this.activateSkill(sk.id, true);
         skillChanged = true;
@@ -4757,7 +5074,13 @@ export class GameEngine {
     // 3. Phantom Flurry active skill auto-slashes!
     const equippedSkin = this.getEquippedSwordSkin();
     const flurry = this.state.skills.phantom_flurry;
-    if (flurry && flurry.level > 0 && flurry.activeRemaining > 0 && this.monsters.length > 0) {
+    if (
+      flurry &&
+      flurry.level > 0 &&
+      flurry.activeRemaining > 0 &&
+      this.monsters.length > 0 &&
+      !this.isRoaringKnightIntroPlaying()
+    ) {
       const def = ACTIVE_SKILLS.find((s) => s.id === 'phantom_flurry')!;
       const slashesPerSec = def.getEffectValue(flurry.level);
       this.phantomSlashAccum += clampedDt * slashesPerSec;
@@ -4789,7 +5112,7 @@ export class GameEngine {
 
     // 4. Autonomous Spirit Blades DPS (no little characters — pure spectral slashes on enemies!)
     const totalDps = this.getTotalSpiritDps();
-    if (totalDps > 0 && this.monsters.length > 0) {
+    if (totalDps > 0 && this.monsters.length > 0 && !this.isRoaringKnightIntroPlaying()) {
       this.dpsSlashAccum += clampedDt;
       if (this.dpsSlashAccum >= 0.28) {
         const tickTime = this.dpsSlashAccum;
@@ -4923,7 +5246,7 @@ export class GameEngine {
       this.bossOrbCooldown -= clampedDt;
       const boss = this.monsters[0];
       if (boss.isRoaringKnight) {
-        if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 30) {
+        if (!this.roaringKnightIntro.active && this.bossOrbCooldown <= 0 && this.bossOrbs.length < 30) {
           const enraged = boss.hp < boss.maxHp * 0.5;
           this.bossOrbCooldown = enraged
             ? 0.21 + Math.random() * 0.1

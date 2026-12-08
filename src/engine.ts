@@ -3038,12 +3038,6 @@ export class GameEngine {
         };
         sound.playBlackExplosion();
         this.shakeIntensity = Math.max(this.shakeIntensity, 22);
-        this.showBanner(
-          'BLACK KNIFE UNLEASHED',
-          'Dark clones surge across the battlefield!',
-          '#cbd5e1',
-          2.0
-        );
       }
     }
 
@@ -3052,12 +3046,6 @@ export class GameEngine {
       sound.playTitanScream(1.16, 0, 0.56);
       this.shakeIntensity = Math.max(this.shakeIntensity, 20);
       this.spawnTitanRoarShockwaves(mx, Math.max(120, this.arena.groundY - 205), 3, 0);
-      this.showBanner(
-        'THE TITAN SHRIEKS',
-        'Darkness trembles across the horizon',
-        '#38bdf8',
-        2.0
-      );
     }
   }
 
@@ -3422,7 +3410,7 @@ export class GameEngine {
       this.spawnEncounter(false);
       this.showBanner(
         'ROARING KNIGHT DEFEATED',
-        `Stage ${roundNum} Black Knife Shattered! +${formatNumber(knightRelics)} Boss Relics`,
+        `The Knight Fled! +${formatNumber(knightRelics)} Boss Relics`,
         '#cbd5e1',
         2.8
       );

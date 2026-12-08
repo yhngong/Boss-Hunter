@@ -1,6 +1,7 @@
 import { SWORD_SKINS, getBiomeForStage } from './data';
 import { GameEngine } from './engine';
 import {
+  getKnightBattleIdleSprites,
   getMonsterPixelSprites,
   getStardustGuardianSprites,
   getSwordPixelSprite,
@@ -250,6 +251,7 @@ export class GameRenderer {
 
     const rawBiome = getBiomeForStage(this.engine.state.stage);
     const fountainActive = this.engine.darkFountain.active;
+    const knightActive = this.engine.isRoaringKnightActive();
     const biome = fountainActive
       ? {
           ...rawBiome,
@@ -261,7 +263,18 @@ export class GameRenderer {
           accentGlow: '#ffffff',
           particleColor: '#cbd5e1',
         }
-      : rawBiome;
+      : knightActive
+        ? {
+            ...rawBiome,
+            skyTop: '#090b12',
+            skyMid: '#121624',
+            skyBottom: '#1a2033',
+            groundTop: '#161b2a',
+            groundBottom: '#0a0c14',
+            accentGlow: '#94a3b8',
+            particleColor: '#94a3b8',
+          }
+        : rawBiome;
 
     ctx.save();
     if (this.engine.shakeIntensity > 0.4) {
@@ -314,8 +327,11 @@ export class GameRenderer {
 
     // 2b. Ominous Dark-World clouds + Colossal Horizon Titan (shoulders & head poking out behind ground!)
     //     + Massive Dark Fountain aligned to DarkFountainTobyFox.mp3!
-    if (fountainActive && this.engine.darkFountain.age >= GameEngine.FOUNTAIN_RIP_OPEN_SEC) {
-      this.drawRoaringSkyClouds(ctx, stagePw);
+    if (
+      (fountainActive && this.engine.darkFountain.age >= GameEngine.FOUNTAIN_RIP_OPEN_SEC) ||
+      knightActive
+    ) {
+      this.drawRoaringSkyClouds(ctx, stagePw, knightActive);
     }
 
     for (const ghost of this.engine.dyingGhosts) {
@@ -420,6 +436,16 @@ export class GameRenderer {
       );
     }
 
+    // 5a. Roaring Knight Dark Clone Afterimage Trail (behind The Roaring Knight!)
+    if (this.engine.roaringKnightClones.length > 0) {
+      this.drawRoaringKnightClones(ctx, mr);
+    }
+
+    // Early Black Explosion core behind Knight, plus foreground black blast clouds parting to reveal the Knight!
+    if (this.engine.blackExplosion.active) {
+      this.drawRoaringKnightBlackExplosion(ctx, false);
+    }
+
     for (const m of activeMonsters) {
       const animRate = m.archetype === 'wyvern' ? (m.vy < 15 ? 6.2 : 4.2) : 3.2;
       const frame: 0 | 1 =
@@ -434,7 +460,28 @@ export class GameRenderer {
       const h = Math.max(10, Math.round(spriteSize * (1 - m.squash * 0.8)));
 
       // The Titan is drawn colossally behind the ground horizon in Step 2b; skip 48x48 foreground draw!
-      if (!m.isRoaringTitan) {
+      if (m.isRoaringKnight) {
+        const knightPack = getKnightBattleIdleSprites();
+        const sprite = m.hitFlash > 0 ? knightPack.flash : knightPack.normal;
+        const airLean = Math.max(-0.14, Math.min(0.14, m.vx * 0.00028));
+
+        ctx.save();
+        ctx.translate(drawPx, drawPy);
+        if (airLean !== 0) ctx.rotate(airLean);
+        ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
+        ctx.restore();
+
+        // Dark void wisps curling off the Roaring Knight's armor & Black Knife
+        for (let ki = 0; ki < 5; ki++) {
+          const phase = this.clock * 3.6 + ki * 1.26;
+          const kx = Math.round(drawPx + Math.cos(phase) * (w * 0.36) + 4);
+          const ky = Math.round(drawPy + Math.sin(phase * 1.35) * (h * 0.3));
+          ctx.fillStyle = '#94A3B8';
+          ctx.fillRect(kx - 1, ky - 1, 3, 3);
+          ctx.fillStyle = '#020205';
+          ctx.fillRect(kx, ky, 1, 1);
+        }
+      } else if (!m.isRoaringTitan) {
         const pack = getMonsterPixelSprites(m);
         const sprite =
           m.hitFlash > 0
@@ -558,6 +605,11 @@ export class GameRenderer {
           ctx.fillRect(sx, sy - 1, 1, 3);
         }
       }
+    }
+
+    // Foreground parting black-explosion smoke clouds & shockwaves right as The Roaring Knight emerges!
+    if (this.engine.blackExplosion.active) {
+      this.drawRoaringKnightBlackExplosion(ctx, true);
     }
 
     // 7. Bouncing Pixel Gold Coins & Gems
@@ -743,7 +795,11 @@ export class GameRenderer {
     }
   }
 
-  private drawRoaringSkyClouds(ctx: CanvasRenderingContext2D, stagePw: number): void {
+  private drawRoaringSkyClouds(
+    ctx: CanvasRenderingContext2D,
+    stagePw: number,
+    isKnightGray = false
+  ): void {
     for (let x = 0; x < stagePw; x += 2) {
       const cloudH =
         11 +
@@ -756,9 +812,117 @@ export class GameRenderer {
       ctx.fillStyle = '#030308';
       ctx.fillRect(x, 0, 2, cloudH);
       if ((x + Math.floor(this.clock * 8)) % 6 === 0) {
-        ctx.fillStyle = '#38BDF8';
+        ctx.fillStyle = isKnightGray ? '#94A3B8' : '#38BDF8';
         ctx.fillRect(x, cloudH, 2, 1);
       }
+    }
+  }
+
+  private drawRoaringKnightBlackExplosion(
+    ctx: CanvasRenderingContext2D,
+    foregroundPass: boolean
+  ): void {
+    const exp = this.engine.blackExplosion;
+    if (!exp.active) return;
+    const t = Math.max(0, Math.min(1, exp.age / Math.max(0.01, exp.duration)));
+    const bx = Math.round(exp.x / PIXEL_SCALE);
+    const by = Math.round(exp.y / PIXEL_SCALE);
+
+    ctx.save();
+    if (!foregroundPass) {
+      // Background pass: colossal pitch-black void sphere & jagged black slash spikes!
+      if (t < 0.72) {
+        const spikeFade = 1 - t / 0.72;
+        ctx.globalAlpha = Math.min(1, spikeFade * 1.15);
+        const spikeCount = 12;
+        for (let i = 0; i < spikeCount; i++) {
+          const ang = (i / spikeCount) * Math.PI * 2 + 0.22;
+          const inner = Math.round(t * 18);
+          const len = Math.round((24 + (i % 3) * 12) * Math.pow(t, 0.42));
+          for (let s = inner; s <= inner + len; s++) {
+            const sx = Math.round(bx + Math.cos(ang) * s);
+            const sy = Math.round(by + Math.sin(ang) * s);
+            const thick = s < inner + len * 0.55 ? 3 : 2;
+            const off = Math.floor(thick / 2);
+            ctx.fillStyle = '#64748B';
+            ctx.fillRect(sx - off - 1, sy - off - 1, thick + 2, thick + 2);
+            ctx.fillStyle = '#020205';
+            ctx.fillRect(sx - off, sy - off, thick, thick);
+          }
+        }
+      }
+
+      const coreR =
+        t < 0.28
+          ? Math.round(12 + (t / 0.28) * 44)
+          : Math.max(0, Math.round(56 * (1 - (t - 0.28) / 0.72)));
+      if (coreR > 1) {
+        ctx.globalAlpha = t < 0.45 ? 0.97 : Math.max(0, 0.97 * (1 - (t - 0.45) / 0.55));
+        for (let dy = -coreR - 1; dy <= coreR + 1; dy++) {
+          for (let dx = -coreR - 1; dx <= coreR + 1; dx++) {
+            const d = Math.hypot(dx, dy);
+            if (d > coreR + 1) continue;
+            if (t > 0.52 && ((dx + dy) & 1) !== 0 && d > coreR * 0.55) continue;
+            ctx.fillStyle = d >= coreR - 0.9 ? '#94A3B8' : '#020205';
+            ctx.fillRect(bx + dx, by + dy, 1, 1);
+          }
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Foreground pass: expanding monochrome shockwave rim + parting black smoke clouds revealing The Roaring Knight!
+    const outerR = Math.round(12 + Math.pow(t, 0.58) * 72);
+    if (t < 0.88) {
+      this.drawPixelCircleOutline(ctx, bx, by, outerR + 1, '#020205');
+      this.drawPixelCircleOutline(ctx, bx, by, outerR, t < 0.42 ? '#CBD5E1' : '#64748B');
+    }
+
+    for (let k = 0; k < 10; k++) {
+      const ang = (k / 10) * Math.PI * 2 + t * 0.75;
+      const dist = Math.round(4 + Math.pow(t, 0.58) * 54);
+      const puffR = Math.max(2, Math.round((1 - t * 0.72) * (11 + (k % 2) * 3)));
+      const px = Math.round(bx + Math.cos(ang) * dist);
+      const py = Math.round(by + Math.sin(ang) * dist * 0.85);
+      ctx.globalAlpha = Math.max(0, Math.pow(1 - t, 1.15) * 0.92);
+      for (let dy = -puffR; dy <= puffR; dy++) {
+        const span = Math.round(Math.sqrt(Math.max(0, puffR * puffR - dy * dy)));
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(px - span - 1, py + dy, span * 2 + 3, 1);
+        ctx.fillStyle = '#020206';
+        ctx.fillRect(px - span, py + dy, span * 2 + 1, 1);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawRoaringKnightClones(ctx: CanvasRenderingContext2D, mr: number): void {
+    const clones = this.engine.roaringKnightClones;
+    if (clones.length === 0) return;
+    const knightPack = getKnightBattleIdleSprites();
+
+    // Draw oldest -> newest so closer dark clones layer cleanly behind The Roaring Knight!
+    for (let i = clones.length - 1; i >= 0; i--) {
+      const cl = clones[i];
+      const u = cl.age / Math.max(0.01, cl.maxAge);
+      if (u >= 1) continue;
+      const alpha = Math.pow(1 - u, 1.2) * 0.68;
+      if (alpha <= 0.03) continue;
+
+      const sprite = u > 0.46 ? knightPack.darkCloneDeep : knightPack.darkClone;
+      const baseSize = Math.max(12, Math.round(mr * 2.1 * cl.scale));
+      const w = Math.max(10, Math.round(baseSize * (1 + cl.squash)));
+      const h = Math.max(10, Math.round(baseSize * (1 - cl.squash * 0.8)));
+      const px = Math.round(cl.x / PIXEL_SCALE);
+      const py = Math.round(cl.y / PIXEL_SCALE);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(px, py);
+      if (cl.lean !== 0) ctx.rotate(cl.lean);
+      ctx.drawImage(sprite, Math.round(-w / 2), Math.round(-h / 2), w, h);
+      ctx.restore();
     }
   }
 
@@ -1118,18 +1282,30 @@ export class GameRenderer {
       for (let s = 1; s <= 5; s++) {
         const tx = Math.round(px - ux * s * 3);
         const ty = Math.round(py - uy * s * 3);
-        ctx.fillStyle = s <= 2 ? '#FEF08A' : '#38BDF8';
+        ctx.fillStyle = orb.isGrayKnightProjectile
+          ? s <= 2
+            ? '#E2E8F0'
+            : '#94A3B8'
+          : s <= 2
+            ? '#FEF08A'
+            : '#38BDF8';
         ctx.fillRect(tx - 1, ty - 1, 3, 3);
       }
     } else if (orb.isDarkProjectile) {
-      // Trailing dark-flame motes behind The Titan's dark projectiles!
+      // Trailing dark-flame motes behind The Titan's & Roaring Knight's projectiles!
       const speed = Math.max(1, Math.hypot(orb.vx, orb.vy));
       const ux = orb.vx / speed;
       const uy = orb.vy / speed;
       for (let s = 1; s <= 3; s++) {
         const tx = Math.round(px - ux * s * 3);
         const ty = Math.round(py - uy * s * 3);
-        ctx.fillStyle = s % 2 === 1 ? '#FFFFFF' : '#38BDF8';
+        ctx.fillStyle = orb.isGrayKnightProjectile
+          ? s % 2 === 1
+            ? '#CBD5E1'
+            : '#64748B'
+          : s % 2 === 1
+            ? '#FFFFFF'
+            : '#38BDF8';
         ctx.fillRect(tx - 1, ty - 1, 3, 3);
         ctx.fillStyle = '#030308';
         ctx.fillRect(tx, ty, 1, 1);
@@ -1392,8 +1568,14 @@ export class GameRenderer {
     slashAngle: number
   ): void {
     if (progress > 0.7 && Math.floor(progress * 24) % 2 === 0) return;
-    const pack = getMonsterPixelSprites(monster);
-    const sprite = monster.hitFlash > 0 && progress < 0.25 ? pack.flash[0] : pack.frames[0];
+    let sprite: HTMLCanvasElement;
+    if (monster.isRoaringKnight) {
+      const kPack = getKnightBattleIdleSprites();
+      sprite = monster.hitFlash > 0 && progress < 0.25 ? kPack.flash : kPack.normal;
+    } else {
+      const pack = getMonsterPixelSprites(monster);
+      sprite = monster.hitFlash > 0 && progress < 0.25 ? pack.flash[0] : pack.frames[0];
+    }
     const size = Math.max(12, Math.round(pr * 2.1 * monster.scale));
     const sep = Math.round(progress * 16);
     const nx = Math.round(-Math.sin(slashAngle) * sep);

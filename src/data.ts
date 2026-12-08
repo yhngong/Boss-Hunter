@@ -877,6 +877,12 @@ const ARCHETYPE_NAMES: Record<
     epithets: ['Harbinger of the Dark Fountain'],
     colors: [['#07070d', '#cbd5e1', '#ffffff']],
   },
+  roaring_knight: {
+    wardens: ['Knight Phantom'],
+    bosses: ['The Roaring Knight'],
+    epithets: ['Sovereign of the Black Knife'],
+    colors: [['#040408', '#94a3b8', '#ffffff']],
+  },
 };
 
 export function getBiomeForStage(stage: number): BiomeDef {

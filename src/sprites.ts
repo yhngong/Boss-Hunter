@@ -1835,14 +1835,29 @@ function buildMonsterPixelGrid(
       }
       break;
     }
+
+    case 'roaring_knight': {
+      // Deltarune Chapter 3 Roaring Knight 48x48 fallback: antlered black knight + drawn Black Knife!
+      body.drawLine(cx - 1, 12 + bob, cx + 6, 4 + bob, '#030307', 2);
+      body.drawLine(cx + 3, 13 + bob, cx + 10, 6 + bob, '#030307', 2);
+      body.fillEllipse(cx + 1, 15 + bob, 4, 4, '#030307');
+      body.fillRect(cx - 4, 19 + bob, 10, 10, '#030307');
+      body.drawLine(cx + 4, 20 + bob, cx + 14, 15 + bob, '#030307', 2);
+      body.drawLine(cx - 21, 25 + bob, cx + 10, 27 + bob, '#030307', 3);
+      body.drawLine(cx - 1, 29 + bob, cx - 5, 36 + bob, '#030307', 2);
+      body.drawLine(cx + 2, 29 + bob, cx + 2, 43 + bob, '#030307', 2);
+      body.applyOutline('#FFFFFF');
+      front.fillRect(cx - 3, 15 + bob, 3, 1, '#FFFFFF');
+      break;
+    }
   }
 
   base.mergeFrom(back);
   base.mergeFrom(body);
   base.mergeFrom(front);
 
-  // Pixel Boss Crown Topper (skip on the stark monochrome Deltarune Titan)!
-  if (isBoss && archetype !== 'roaring_titan') {
+  // Pixel Boss Crown Topper (skip on the stark monochrome Deltarune Titan & Roaring Knight)!
+  if (isBoss && archetype !== 'roaring_titan' && archetype !== 'roaring_knight') {
     const crown = new PixelGridBuffer(48, 48);
     const crownCol = isMajorBoss ? '#FF3366' : '#FFE44D';
     const crownDark = isMajorBoss ? '#9E0018' : '#EA7E00';
@@ -2309,6 +2324,145 @@ export function getTitanBattleIdleSprite(
   // Synchronous fallback before async WebP decode completes
   const fallback = getTitanColossusSprites();
   return isFlashing ? fallback.flash[0] : fallback.frames[0];
+}
+
+// ============================================================================
+// DELTARUNE CHAPTER 3 ROARING KNIGHT (Knight_Battle_Idle.webp + DARK CLONES)
+// ============================================================================
+
+const KNIGHT_WEBP_SIZE = 300;
+let knightWebpStarted = false;
+let knightSpritesCache: {
+  normal: HTMLCanvasElement;
+  flash: HTMLCanvasElement;
+  darkClone: HTMLCanvasElement;
+  darkCloneDeep: HTMLCanvasElement;
+} | null = null;
+let knightFallbackCache: {
+  normal: HTMLCanvasElement;
+  flash: HTMLCanvasElement;
+  darkClone: HTMLCanvasElement;
+  darkCloneDeep: HTMLCanvasElement;
+} | null = null;
+
+export function getKnightIdleWebpUrl(): string {
+  const baseUrl =
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  return `${baseUrl}Knight_Battle_Idle.webp`;
+}
+
+function buildRecoloredKnightCanvas(
+  cleanNormal: HTMLCanvasElement,
+  bodyRgb: readonly [number, number, number],
+  rimRgb: readonly [number, number, number]
+): HTMLCanvasElement {
+  const c = makePixelCanvas(cleanNormal.width, cleanNormal.height);
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(cleanNormal, 0, 0);
+  const imgData = ctx.getImageData(0, 0, c.width, c.height);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 64) {
+      d[i + 3] = 0;
+      continue;
+    }
+    const isRim = d[i] > 128;
+    if (isRim) {
+      d[i] = rimRgb[0];
+      d[i + 1] = rimRgb[1];
+      d[i + 2] = rimRgb[2];
+    } else {
+      d[i] = bodyRgb[0];
+      d[i + 1] = bodyRgb[1];
+      d[i + 2] = bodyRgb[2];
+    }
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return c;
+}
+
+export function ensureKnightIdleWebpLoaded(): void {
+  if (knightWebpStarted || typeof window === 'undefined' || typeof Image === 'undefined') return;
+  knightWebpStarted = true;
+
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    const w = img.naturalWidth || KNIGHT_WEBP_SIZE;
+    const h = img.naturalHeight || KNIGHT_WEBP_SIZE;
+    const normal = makePixelCanvas(w, h);
+    const nctx = normal.getContext('2d')!;
+    nctx.imageSmoothingEnabled = false;
+    nctx.drawImage(img, 0, 0, w, h);
+
+    // Binary-quantize lossy WebP edge pixels so every Deltarune pixel edge is razor-sharp!
+    const imgData = nctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3];
+      if (a < 105) {
+        d[i] = 0;
+        d[i + 1] = 0;
+        d[i + 2] = 0;
+        d[i + 3] = 0;
+      } else {
+        const luma = (d[i] + d[i + 1] + d[i + 2]) / 3;
+        if (luma >= 132) {
+          d[i] = 255;
+          d[i + 1] = 255;
+          d[i + 2] = 255;
+        } else {
+          d[i] = 3;
+          d[i + 1] = 3;
+          d[i + 2] = 7;
+        }
+        d[i + 3] = 255;
+      }
+    }
+    nctx.putImageData(imgData, 0, 0);
+
+    knightSpritesCache = {
+      normal,
+      flash: makeFlashSprite(normal, '#FFFFFF'),
+      darkClone: buildRecoloredKnightCanvas(normal, [2, 2, 6], [148, 163, 184]),
+      darkCloneDeep: buildRecoloredKnightCanvas(normal, [1, 1, 4], [71, 85, 105]),
+    };
+  };
+  img.src = getKnightIdleWebpUrl();
+}
+
+if (typeof window !== 'undefined') {
+  ensureKnightIdleWebpLoaded();
+}
+
+export function getKnightBattleIdleSprites(): {
+  normal: HTMLCanvasElement;
+  flash: HTMLCanvasElement;
+  darkClone: HTMLCanvasElement;
+  darkCloneDeep: HTMLCanvasElement;
+} {
+  ensureKnightIdleWebpLoaded();
+  if (knightSpritesCache) return knightSpritesCache;
+
+  if (!knightFallbackCache) {
+    const fb = buildMonsterPixelGrid(
+      'roaring_knight',
+      '#030307',
+      '#94a3b8',
+      '#ffffff',
+      true,
+      true,
+      0
+    );
+    knightFallbackCache = {
+      normal: fb,
+      flash: makeFlashSprite(fb, '#FFFFFF'),
+      darkClone: buildRecoloredKnightCanvas(fb, [2, 2, 6], [148, 163, 184]),
+      darkCloneDeep: buildRecoloredKnightCanvas(fb, [1, 1, 4], [71, 85, 105]),
+    };
+  }
+  return knightFallbackCache;
 }
 
 export function getBestiaryPortraitDataUrl(

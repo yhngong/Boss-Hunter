@@ -15,6 +15,8 @@ class SoundSynth {
   private darkFountainEl: HTMLAudioElement | null = null;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bgm: HTMLAudioElement | null = null;
+  private blackKnifeBgm: HTMLAudioElement | null = null;
+  private activeBgmTrack: 'default' | 'black_knife' = 'default';
   private bgmDuckTimer: number | null = null;
   private muted = false;
   private bgmVolume = 0.5;
@@ -27,9 +29,9 @@ class SoundSynth {
   private ensureBgm(): HTMLAudioElement | null {
     this.preloadDarkFountainMp3();
     if (typeof Audio === 'undefined') return null;
+    const baseUrl =
+      (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
     if (!this.bgm) {
-      const baseUrl =
-        (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
       const audio = new Audio(`${baseUrl}BittyBoss.mp3`);
       audio.loop = true;
       audio.preload = 'auto';
@@ -37,7 +39,29 @@ class SoundSynth {
       audio.volume = this.muted ? 0 : this.bgmVolume;
       this.bgm = audio;
     }
+    if (!this.blackKnifeBgm) {
+      const knightAudio = new Audio(`${baseUrl}BlackKnifeTobyFox.m4a`);
+      knightAudio.loop = true;
+      knightAudio.preload = 'auto';
+      knightAudio.muted = this.muted;
+      knightAudio.volume = this.muted ? 0 : this.bgmVolume;
+      this.blackKnifeBgm = knightAudio;
+    }
     return this.bgm;
+  }
+
+  private getActiveBgmElement(): HTMLAudioElement | null {
+    this.ensureBgm();
+    return this.activeBgmTrack === 'black_knife' ? this.blackKnifeBgm : this.bgm;
+  }
+
+  public getActiveBgmTrack(): 'default' | 'black_knife' {
+    return this.activeBgmTrack;
+  }
+
+  public getBlackKnifeElement(): HTMLAudioElement | null {
+    this.ensureBgm();
+    return this.blackKnifeBgm;
   }
 
   private getEffectiveBgmVolume(): number {
@@ -46,38 +70,84 @@ class SoundSynth {
   }
 
   public startMusic(): void {
-    const bgm = this.ensureBgm();
-    if (!bgm) return;
-    bgm.muted = this.muted;
-    bgm.volume = this.getEffectiveBgmVolume();
-    if (!this.muted && this.bgmVolume > 0.001 && bgm.paused) {
-      void bgm.play().catch(() => {
+    const active = this.getActiveBgmElement();
+    if (!active) return;
+    const inactive = this.activeBgmTrack === 'black_knife' ? this.bgm : this.blackKnifeBgm;
+    if (inactive && !inactive.paused) {
+      inactive.pause();
+    }
+    active.muted = this.muted;
+    active.volume = this.getEffectiveBgmVolume();
+    if (!this.muted && this.bgmVolume > 0.001 && active.paused) {
+      void active.play().catch(() => {
         // Browser autoplay blocked until first user gesture; subsequent click/key retries.
       });
     }
   }
 
+  public startRoaringKnightMusic(): void {
+    this.ensureBgm();
+    this.activeBgmTrack = 'black_knife';
+    if (this.bgm && !this.bgm.paused) {
+      this.bgm.pause();
+    }
+    if (this.bgmDuckTimer !== null) {
+      window.clearTimeout(this.bgmDuckTimer);
+      this.bgmDuckTimer = null;
+    }
+    if (this.blackKnifeBgm) {
+      this.blackKnifeBgm.currentTime = 0;
+      this.blackKnifeBgm.muted = this.muted;
+      this.blackKnifeBgm.volume = this.getEffectiveBgmVolume();
+      if (!this.muted && this.bgmVolume > 0.001) {
+        void this.blackKnifeBgm.play().catch(() => {
+          // Retried on next user slash gesture if needed
+        });
+      }
+    }
+  }
+
+  public stopRoaringKnightMusic(): void {
+    if (this.activeBgmTrack !== 'black_knife') return;
+    this.activeBgmTrack = 'default';
+    if (this.blackKnifeBgm) {
+      if (!this.blackKnifeBgm.paused) {
+        this.blackKnifeBgm.pause();
+      }
+      this.blackKnifeBgm.currentTime = 0;
+    }
+    this.startMusic();
+  }
+
   public setBgmVolume(vol: number): void {
     this.bgmVolume = Math.max(0, Math.min(1, vol));
-    const bgm = this.ensureBgm();
-    if (!bgm) return;
-    bgm.volume = this.getEffectiveBgmVolume();
+    this.ensureBgm();
+    const eff = this.getEffectiveBgmVolume();
+    if (this.bgm) this.bgm.volume = eff;
+    if (this.blackKnifeBgm) this.blackKnifeBgm.volume = eff;
+    const active = this.getActiveBgmElement();
+    if (!active) return;
     if (this.bgmVolume <= 0.001) {
-      if (!bgm.paused) bgm.pause();
-    } else if (!this.muted && bgm.paused) {
+      if (!active.paused) active.pause();
+    } else if (!this.muted && active.paused) {
       this.startMusic();
     }
   }
 
   public getBgmElement(): HTMLAudioElement | null {
-    return this.ensureBgm();
+    return this.getActiveBgmElement();
   }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    const eff = this.getEffectiveBgmVolume();
     if (this.bgm) {
       this.bgm.muted = muted;
-      this.bgm.volume = this.getEffectiveBgmVolume();
+      this.bgm.volume = eff;
+    }
+    if (this.blackKnifeBgm) {
+      this.blackKnifeBgm.muted = muted;
+      this.blackKnifeBgm.volume = eff;
     }
     if (!muted) {
       this.startMusic();
@@ -650,7 +720,7 @@ class SoundSynth {
   }
 
   private duckBgmBriefly(durationMs: number): void {
-    const bgm = this.bgm;
+    const bgm = this.getActiveBgmElement();
     if (!bgm || this.muted || this.bgmVolume <= 0.001) return;
     bgm.volume = Math.max(0, this.bgmVolume * 0.18);
     if (this.bgmDuckTimer !== null) {
@@ -658,8 +728,9 @@ class SoundSynth {
     }
     this.bgmDuckTimer = window.setTimeout(() => {
       this.bgmDuckTimer = null;
-      if (this.bgm && !this.muted) {
-        this.bgm.volume = this.bgmVolume;
+      const active = this.getActiveBgmElement();
+      if (active && !this.muted) {
+        active.volume = this.bgmVolume;
       }
     }, durationMs);
   }
@@ -1104,6 +1175,37 @@ class SoundSynth {
     this.scheduleImpactThud(ctx, now, 160, 32, 0.22, 0.36);
     const sealNotes = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
     this.scheduleSteelShimmer(ctx, now + 0.38, sealNotes, 0.095, 0.52);
+  }
+
+  public playBlackExplosion(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Abyssal void implosion -> thunderous black explosion + cold Black-Knife blade draw!
+    this.scheduleImpactThud(ctx, now, 220, 24, 0.34, 0.46);
+    this.scheduleImpactThud(ctx, now + 0.06, 145, 22, 0.38, 0.38);
+    this.scheduleNoiseSlice(ctx, now, 0.26, 260, 2350, 140, 1.15, 0.42, true);
+    this.scheduleNoiseSlice(ctx, now + 0.05, 0.32, 950, 3200, 240, 1.5, 0.28, true);
+    this.scheduleSteelShimmer(
+      ctx,
+      now + 0.04,
+      [146.83, 207.65, 293.66, 415.3, 587.33, 880],
+      0.11,
+      0.42
+    );
+  }
+
+  public playRoaringKnightDefeat(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    this.duckBgmBriefly(1400);
+    this.scheduleImpactThud(ctx, now, 195, 26, 0.3, 0.44);
+    this.scheduleNoiseSlice(ctx, now, 0.24, 1650, 3400, 220, 1.35, 0.36, true);
+    const shatterChord = [293.66, 349.23, 440, 587.33, 698.46, 880, 1174.66];
+    this.scheduleSteelShimmer(ctx, now + 0.06, shatterChord, 0.105, 0.48);
   }
 }
 

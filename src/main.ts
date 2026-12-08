@@ -19,6 +19,7 @@ import { GameRenderer } from './renderer';
 import {
   getArtifactPixelIconUrl,
   getBestiaryPortraitDataUrl,
+  getKnightIdleWebpUrl,
   getPixelUiIconUrl,
   getSpiritPixelIconUrl,
   getSwordPreviewDataUrl,
@@ -1505,11 +1506,26 @@ function openStatsModal(section: 'milestones' | 'bestiary' = 'milestones'): void
       `
         : '';
 
+    const knightKills = engine.state.bestiaryKills?.roaring_knight ?? 0;
+    const secretKnightHtml =
+      knightKills > 0
+        ? `
+        <div class="bestiary-card discovered">
+          <img class="bestiary-portrait" src="${getKnightIdleWebpUrl()}" alt="" />
+          <div class="bestiary-meta">
+            <div class="bestiary-title">The Roaring Knight</div>
+            <div class="bestiary-sub">Black Knife / ${formatNumber(knightKills)} Defeated</div>
+            <div class="bestiary-tier tier-3">SECRET ANOMALY</div>
+          </div>
+        </div>
+      `
+        : '';
+
     bodyHtml = `
       <div class="section-heading" style="margin-bottom:6px;">
         MONSTER BESTIARY (MASTERY BONUS: +${bestiaryBonusPct}% ALL DMG)
       </div>
-      <div class="bestiary-grid">${speciesHtml}${secretTitanHtml}</div>
+      <div class="bestiary-grid">${speciesHtml}${secretTitanHtml}${secretKnightHtml}</div>
 
       <div class="section-heading" style="margin:10px 0 6px;">COMBAT RECORDS</div>
       <div class="stats-grid">
@@ -1644,7 +1660,12 @@ function updateFastHud(): void {
   const stage = engine.state.stage;
   const biome = getBiomeForStage(stage);
 
-  biomeLabelEl.textContent = engine.darkFountain.active ? 'THE ROARING' : biome.name;
+  const knightActive = engine.isRoaringKnightActive();
+  biomeLabelEl.textContent = engine.darkFountain.active
+    ? 'THE ROARING'
+    : knightActive
+      ? 'BLACK KNIFE'
+      : biome.name;
   stageCurrEl.textContent = `STAGE ${stage}`;
 
   monsterNameEl.textContent = m.name;
@@ -1654,9 +1675,11 @@ function updateFastHud(): void {
   if (m.isBoss) {
     waveBadgeEl.textContent = m.isRoaringTitan
       ? 'DARK FOUNTAIN'
-      : m.isMajorBoss
-        ? 'WORLD BOSS'
-        : 'BOSS';
+      : m.isRoaringKnight
+        ? 'ROARING KNIGHT'
+        : m.isMajorBoss
+          ? 'WORLD BOSS'
+          : 'BOSS';
     waveBadgeEl.classList.add('boss-mode');
     hpBarOuterEl.classList.remove('hidden');
     hpBarOuterEl.classList.add('boss-hp');
@@ -1665,8 +1688,8 @@ function updateFastHud(): void {
     hpBarFillEl.style.width = `${hpPct}%`;
     hpBarTextEl.textContent = `${formatNumber(m.hp)} / ${formatNumber(m.maxHp)} HP`;
 
-    if (m.isRoaringTitan) {
-      // You must kill the Deltarune Titan to seal the Dark Fountain!
+    if (m.isRoaringTitan || m.isRoaringKnight) {
+      // You must defeat The Titan or The Roaring Knight — no timer escape or fleeing!
       bossTimerWrapEl.classList.add('hidden');
       bossToggleBtn.classList.add('hidden');
     } else {

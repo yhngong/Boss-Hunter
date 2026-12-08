@@ -24,6 +24,7 @@ import {
   ArenaBoonId,
   ArtifactDef,
   ArtifactEffectType,
+  BlackExplosionState,
   BladeRuneDef,
   BladeRuneId,
   BossOrb,
@@ -38,6 +39,7 @@ import {
   MonsterInstance,
   Particle,
   QueuedEchoSlash,
+  RoaringKnightClone,
   SaveData,
   SkillId,
   SkillRuntimeState,
@@ -126,6 +128,16 @@ export class GameEngine {
     openTimer: 0,
     age: 0,
   };
+  public roaringKnightClones: RoaringKnightClone[] = [];
+  public blackExplosion: BlackExplosionState = {
+    active: false,
+    x: 450,
+    y: 250,
+    age: 0,
+    duration: 0.95,
+  };
+  private knightCloneAccum = 0;
+  private knightVolleyParity = 0;
   private echoQueue: QueuedEchoSlash[] = [];
   public activeBoons: Record<ArenaBoonId, number> = {
     gold_frenzy: 0,
@@ -304,6 +316,7 @@ export class GameEngine {
 
   public hardReset(): void {
     sound.stopDarkFountainOpenAudio();
+    sound.stopRoaringKnightMusic();
     localStorage.removeItem(SAVE_KEY);
     this.state = this.createDefaultState();
     sound.setMuted(false);
@@ -320,6 +333,8 @@ export class GameEngine {
     this.echoQueue = [];
     this.groundCrack = null;
     this.darkFountain = { active: false, x: 450, y: 385, openTimer: 0, age: 0 };
+    this.roaringKnightClones = [];
+    this.blackExplosion = { active: false, x: 450, y: 250, age: 0, duration: 0.95 };
     this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     this.spawnEncounter(false);
     this.markUiDirty();
@@ -833,8 +848,12 @@ export class GameEngine {
     this.bannerTimer = duration;
   }
 
+  public isRoaringKnightActive(): boolean {
+    return this.monsters.some((m) => m && m.hp > 0 && Boolean(m.isRoaringKnight));
+  }
+
   public challengeBoss(): void {
-    if (this.darkFountain.active) return;
+    if (this.darkFountain.active || this.isRoaringKnightActive()) return;
     if (!this.state.farmingMode && this.isBossEncounter()) return;
     this.state.farmingMode = false;
     this.state.waveInStage = this.getWavesPerStage() + 1;
@@ -842,7 +861,7 @@ export class GameEngine {
   }
 
   public leaveBoss(): void {
-    if (this.darkFountain.active) return;
+    if (this.darkFountain.active || this.isRoaringKnightActive()) return;
     if (!this.isBossEncounter()) return;
     this.state.farmingMode = true;
     this.state.waveInStage = this.getWavesPerStage();
@@ -925,6 +944,7 @@ export class GameEngine {
         this.zenithSpinArmedThisHold &&
         this.state.equippedSwordId === 'zenith' &&
         !this.darkFountain.active &&
+        !this.isRoaringKnightActive() &&
         y >= this.arena.groundY - 28 &&
         x >= 36 &&
         x <= this.arena.width - 36
@@ -946,6 +966,7 @@ export class GameEngine {
         if (
           this.state.equippedSwordId === 'zenith' &&
           !this.darkFountain.active &&
+          !this.isRoaringKnightActive() &&
           y >= this.arena.groundY - 26 &&
           x >= 36 &&
           x <= this.arena.width - 36
@@ -1047,7 +1068,7 @@ export class GameEngine {
   }
 
   private openZenithGroundCrack(rawX: number): void {
-    if (this.darkFountain.active) return;
+    if (this.darkFountain.active || this.isRoaringKnightActive()) return;
     const minCrackX = Math.max(90, Math.round(this.arena.width * 0.16));
     const maxCrackX = Math.max(minCrackX + 20, Math.round(this.arena.width * 0.84));
     const crackX = Math.max(minCrackX, Math.min(maxCrackX, Math.round(rawX)));
@@ -1314,8 +1335,13 @@ export class GameEngine {
       }
       if (hitOrb) {
         orb.parried = true;
-        orb.color = '#38bdf8';
-        orb.coreColor = '#fef08a';
+        if (orb.isGrayKnightProjectile) {
+          orb.color = '#cbd5e1';
+          orb.coreColor = '#f1f5f9';
+        } else {
+          orb.color = '#38bdf8';
+          orb.coreColor = '#fef08a';
+        }
         const boss = this.monsters[0];
         if (boss) {
           const dx = boss.x - orb.x;
@@ -1331,7 +1357,12 @@ export class GameEngine {
         this.shakeIntensity = Math.max(this.shakeIntensity, 9);
         this.state.stats.orbsParried = (this.state.stats.orbsParried ?? 0) + 1;
         this.recordCombo(5, 2.8);
-        this.spawnHitParticles(orb.x, orb.y, '#67e8f9', 16);
+        this.spawnHitParticles(
+          orb.x,
+          orb.y,
+          orb.isGrayKnightProjectile ? '#cbd5e1' : '#67e8f9',
+          16
+        );
         hitAny = true;
       }
     }
@@ -1645,6 +1676,11 @@ export class GameEngine {
         m.vy = 0;
         m.stunTimer = 0.75;
         m.squash = Math.max(m.squash, 0.05);
+      } else if (m.isRoaringKnight) {
+        m.inAir = true;
+        m.vy = 0;
+        m.stunTimer = 0.55;
+        m.squash = Math.max(m.squash, 0.06);
       } else if (m.inAir || m.y < restY - 0.5) {
         m.inAir = true;
         m.stunTimer = 10;
@@ -2836,6 +2872,9 @@ export class GameEngine {
     if (isManualSlash) {
       const flashDuration = isWeakSpot || isFinisher || isCrit ? 0.12 : 0.085;
       m.hitFlash = Math.max(m.hitFlash, flashDuration);
+      if (this.state.equippedSwordId === 'crimson_katana') {
+        m.taggedByCrimsonKatana = true;
+      }
     }
     m.hurtTimer = isManualSlash ? 0.2 : 0;
     const push =
@@ -2847,12 +2886,12 @@ export class GameEngine {
             : isCrit
               ? 11
               : 6
-        : 3) * (m.isRoaringTitan ? 0.45 : 1);
+        : 3) * (m.isRoaringTitan ? 0.45 : m.isRoaringKnight ? 0.6 : 1);
     m.recoilX = Math.cos(slashAngle) * push * 0.5 + (Math.random() - 0.5) * push;
     m.recoilY = -Math.abs(Math.sin(slashAngle)) * push * 0.4 - (isManualSlash ? 3 : 1);
     m.squash =
       (isManualSlash ? (isWeakSpot ? 0.18 : isCrit ? 0.14 : 0.08) : 0.03) *
-      (m.isRoaringTitan ? 0.28 : 1);
+      (m.isRoaringTitan ? 0.28 : m.isRoaringKnight ? 0.45 : 1);
 
     if (isManualSlash) {
       if (isWeakSpot) {
@@ -2878,7 +2917,7 @@ export class GameEngine {
     }
 
     if (m.hp <= 0) {
-      this.onMonsterSlain(m, slashAngle);
+      this.onMonsterSlain(m, slashAngle, isManualSlash);
     }
   }
 
@@ -2981,9 +3020,30 @@ export class GameEngine {
     this.spawnDeathExplosion(mx, my, '#ffe44d', m.eyeColor, 18);
     this.spawnCoins(mx, my, burstGold, 7);
 
-    //On every Titan Armor Break (75%, 50%, 25% HP), unleash a radial Dark Starburst projectile ring!
+    // On every Titan Armor Break (75%, 50%, 25% HP), unleash a radial Dark Starburst projectile ring!
     if (m.isRoaringTitan) {
       this.spawnTitanDarkProjectileVolley(m, 6, true);
+    }
+
+    if (m.isRoaringKnight) {
+      this.spawnKnightGrayProjectileVolley(m, 9, true);
+      if (m.armorStagesBroken === 2) {
+        this.blackExplosion = {
+          active: true,
+          x: mx,
+          y: my,
+          age: 0.12,
+          duration: 0.78,
+        };
+        sound.playBlackExplosion();
+        this.shakeIntensity = Math.max(this.shakeIntensity, 22);
+        this.showBanner(
+          'BLACK KNIFE UNLEASHED',
+          'Dark clones surge across the battlefield!',
+          '#cbd5e1',
+          2.0
+        );
+      }
     }
 
     // At 50% HP, The Titan unleashes a furious mid-fight Deltarune enrage shriek!
@@ -3000,7 +3060,252 @@ export class GameEngine {
     }
   }
 
-  private onMonsterSlain(slain: MonsterInstance, killingSlashAngle: number): void {
+  public summonRoaringKnightFromBlackExplosion(rawX: number, rawY: number): void {
+    const minX = Math.max(135, Math.round(this.arena.width * 0.22));
+    const maxX = Math.max(minX + 40, Math.round(this.arena.width * 0.78));
+    const spawnX = Math.max(minX, Math.min(maxX, Math.round(rawX)));
+    const minY = Math.max(150, Math.round(this.arena.height * 0.28));
+    const maxY = Math.max(minY + 25, Math.round(this.arena.groundY - 115));
+    const spawnY = Math.max(minY, Math.min(maxY, Math.round(rawY)));
+
+    this.groundCrack = null;
+    this.bossOrbs = [];
+    this.bossTimer = 0;
+    this.bossOrbCooldown = 0.42;
+    this.roaringKnightClones = [];
+    this.knightCloneAccum = 0;
+    this.knightVolleyParity = 0;
+
+    // Trigger massive Black Explosion + BlackKnifeTobyFox.m4a boss music!
+    this.blackExplosion = {
+      active: true,
+      x: spawnX,
+      y: spawnY,
+      age: 0,
+      duration: 0.95,
+    };
+    sound.playBlackExplosion();
+    sound.startRoaringKnightMusic();
+    this.shakeIntensity = Math.max(this.shakeIntensity, 28);
+
+    // 4 concentric black & slate-gray shockwave rings + dense pitch-black void explosion burst!
+    const ringColors = ['#020205', '#94a3b8', '#020205', '#cbd5e1'];
+    for (let rIdx = 0; rIdx < 4; rIdx++) {
+      this.particles.push({
+        x: spawnX,
+        y: spawnY,
+        vx: 0,
+        vy: 0,
+        gravity: 0,
+        size: 16 + rIdx * 8,
+        color: ringColors[rIdx],
+        alpha: 0.95,
+        life: -(rIdx * 0.08),
+        maxLife: 0.46,
+        shape: 'ring',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+    for (let i = 0; i < 52; i++) {
+      if (this.particles.length > 220) break;
+      const ang = (i / 52) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
+      const spd = 95 + Math.random() * 340;
+      this.particles.push({
+        x: spawnX + (Math.random() - 0.5) * 24,
+        y: spawnY + (Math.random() - 0.5) * 24,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        gravity: 160,
+        size: 5 + Math.random() * 6,
+        color: i % 4 === 0 ? '#94a3b8' : i % 4 === 2 ? '#334155' : '#030308',
+        alpha: 1,
+        life: 0,
+        maxLife: 0.48 + Math.random() * 0.34,
+        shape: 'shard',
+        rotation: ang,
+        vRot: (Math.random() - 0.5) * 14,
+      });
+    }
+
+    const stage = this.state.stage;
+    const baseHp = getMonsterBaseHp(stage);
+    const bossHpRed = Math.min(0.6, this.getArtifactEffect('bossHpReduction'));
+    const knightMaxHp = Math.max(
+      500,
+      Math.round(baseHp * 22 * (1 - bossHpRed * 0.5))
+    );
+    const knightGold = Math.max(
+      100,
+      Math.ceil(getMonsterBaseGold(baseHp, stage) * this.getGoldMultiplier() * 26)
+    );
+
+    const scale = 1.26;
+    const launchDir = spawnX > this.arena.width * 0.5 ? -1 : 1;
+
+    const knightUnit: MonsterInstance = {
+      name: 'The Roaring Knight',
+      epithet: `Stage ${stage} Black Knife Sovereign`,
+      archetype: 'roaring_knight',
+      x: spawnX,
+      y: spawnY,
+      vx: launchDir * 240,
+      vy: -45,
+      inAir: true,
+      jumpCooldown: 0.85,
+      crouchTimer: 0,
+      usedMidAirHop: false,
+      hp: knightMaxHp,
+      maxHp: knightMaxHp,
+      goldReward: knightGold,
+      isBoss: true,
+      isMajorBoss: true,
+      isMimic: false,
+      isRoaringKnight: true,
+      primaryColor: '#030307',
+      secondaryColor: '#94a3b8',
+      eyeColor: '#ffffff',
+      auraColor: '#94a3b8',
+      scale,
+      seed: stage * 157 + 19,
+      hitFlash: 0,
+      hurtTimer: 0,
+      stunTimer: 0,
+      recoilX: 0,
+      recoilY: 0,
+      squash: -0.06,
+      spawnAnim: 0.25,
+      armorStagesBroken: 0,
+      wounds: [],
+      weakSpot: null,
+    };
+
+    // Seed immediate dark clones fanning out of the black explosion!
+    for (let c = 1; c <= 5; c++) {
+      this.roaringKnightClones.push({
+        x: spawnX + c * 14,
+        y: spawnY - c * 4,
+        vx: 72 + c * 16,
+        vy: -18 - c * 5,
+        scale,
+        squash: 0,
+        lean: 0,
+        age: c * 0.055,
+        maxAge: 0.54,
+      });
+    }
+
+    this.monsters = [knightUnit];
+    this.fallbackMonster = knightUnit;
+    this.weakSpotCooldown = 1.6;
+    this.showBanner(
+      'THE ROARING KNIGHT',
+      'Emerged from the Black Explosion - Defeat It!',
+      '#cbd5e1',
+      2.7
+    );
+    this.markUiDirty();
+  }
+
+  private spawnKnightGrayProjectileVolley(
+    boss: MonsterInstance,
+    count: number,
+    radialBurst = false
+  ): void {
+    const maxOrbs = 30;
+    this.knightVolleyParity = (this.knightVolleyParity + 1) % 3;
+
+    const bladeOrigin = {
+      x: Math.max(36, Math.min(this.arena.width - 36, boss.x - 42)),
+      y: Math.max(64, Math.min(this.arena.groundY - 36, boss.y + 6)),
+    };
+    const latestClone = this.roaringKnightClones[0];
+    const cloneOrigin = latestClone
+      ? {
+          x: Math.max(36, Math.min(this.arena.width - 36, latestClone.x + 24)),
+          y: Math.max(64, Math.min(this.arena.groundY - 36, latestClone.y)),
+        }
+      : {
+          x: Math.max(36, Math.min(this.arena.width - 36, boss.x + 48)),
+          y: Math.max(64, Math.min(this.arena.groundY - 36, boss.y - 16)),
+        };
+    const skyOrigin = {
+      x: this.arena.width * (0.14 + Math.random() * 0.72),
+      y: 72 + Math.random() * 26,
+    };
+
+    const origins = [bladeOrigin, cloneOrigin, skyOrigin];
+
+    for (let i = 0; i < count; i++) {
+      if (this.bossOrbs.length >= maxOrbs) break;
+
+      const orig = radialBurst
+        ? {
+            x: Math.max(40, Math.min(this.arena.width - 40, boss.x)),
+            y: Math.max(68, Math.min(this.arena.groundY - 40, boss.y)),
+          }
+        : origins[(i + this.knightVolleyParity) % origins.length];
+
+      const speed = 215 + Math.random() * 110;
+      let vx: number;
+      let vy: number;
+
+      if (radialBurst) {
+        const ang = (i / Math.max(1, count)) * Math.PI * 2 + 0.18;
+        vx = Math.cos(ang) * speed * 1.08;
+        vy = Math.sin(ang) * speed * 0.92;
+        if (orig.y < 140 && vy < 35) {
+          vy = Math.abs(vy) + 55;
+        } else if (orig.y > this.arena.groundY - 90 && vy > -20) {
+          vy = -Math.abs(vy) - 45;
+        }
+      } else {
+        const laneFrac =
+          count <= 1
+            ? 0.15 + Math.random() * 0.7
+            : Math.min(0.92, Math.max(0.08, (i + 0.5) / count + (Math.random() - 0.5) * 0.16));
+        const aimX =
+          i === 0 && this.cursorVisible && this.cursorX > 20 && this.cursorX < this.arena.width - 20
+            ? this.cursorX + (Math.random() - 0.5) * 70
+            : this.arena.width * laneFrac;
+        const aimY =
+          i === 0 && this.cursorVisible && this.cursorY > 75 && this.cursorY < this.arena.groundY - 12
+            ? this.cursorY + (Math.random() - 0.5) * 55
+            : 135 + Math.random() * Math.max(70, this.arena.groundY - 175);
+        let dx = aimX - orig.x;
+        let dy = aimY - orig.y;
+        if (Math.hypot(dx, dy) < 75) {
+          dx = orig.x < this.arena.width * 0.5 ? 180 : -180;
+          dy = 85;
+        }
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        vx = (dx / dist) * speed;
+        vy = (dy / dist) * speed;
+      }
+
+      // 100% GRAY deflectable Deltarune dark-star projectiles!
+      this.bossOrbs.push({
+        x: orig.x,
+        y: orig.y,
+        vx,
+        vy,
+        radius: 15 + (i % 3) * 2,
+        color: '#94a3b8',
+        coreColor: '#040408',
+        parried: false,
+        age: 0,
+        isDarkProjectile: true,
+        isGrayKnightProjectile: true,
+        swayPhase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  private onMonsterSlain(
+    slain: MonsterInstance,
+    killingSlashAngle: number,
+    isManualKill = false
+  ): void {
     const idx = this.monsters.indexOf(slain);
     if (idx !== -1) {
       this.monsters.splice(idx, 1);
@@ -3057,18 +3362,75 @@ export class GameEngine {
       slashAngle: killingSlashAngle,
     });
 
-    // Death burst particles
+    const killedWithCrimsonKatanaTrigger =
+      this.state.stage > 100 &&
+      this.state.equippedSwordId === 'crimson_katana' &&
+      (isManualKill || Boolean(slain.taggedByCrimsonKatana)) &&
+      !slain.isRoaringTitan &&
+      !slain.isRoaringKnight &&
+      !this.darkFountain.active &&
+      !this.isRoaringKnightActive();
+
+    // Death burst particles (pure pitch-black & slate-gray detonation when summoning The Roaring Knight!)
     this.spawnDeathExplosion(
       killX,
       killY,
-      slain.primaryColor,
-      slain.eyeColor,
-      slain.isBoss ? 42 : 14
+      killedWithCrimsonKatanaTrigger ? '#020205' : slain.primaryColor,
+      killedWithCrimsonKatanaTrigger ? '#64748b' : slain.eyeColor,
+      slain.isBoss || killedWithCrimsonKatanaTrigger ? 42 : 14
     );
 
     // Generous shower of bouncing gold coins & cyan gems!
-    const coinCount = slain.isRoaringTitan ? 24 : slain.isBoss ? 18 : slain.isMimic ? 9 : 4;
+    const coinCount =
+      slain.isRoaringTitan || slain.isRoaringKnight
+        ? 24
+        : slain.isBoss
+          ? 18
+          : slain.isMimic
+            ? 9
+            : 4;
     this.spawnCoins(killX, killY, slain.goldReward, coinCount);
+
+    // Defeating The Roaring Knight stops BlackKnifeTobyFox.m4a, drops Boss Relics, and resumes the hunt!
+    if (slain.isRoaringKnight) {
+      sound.stopRoaringKnightMusic();
+      sound.playRoaringKnightDefeat();
+      this.roaringKnightClones = [];
+      this.bossOrbs = [];
+      this.blackExplosion = {
+        active: true,
+        x: killX,
+        y: killY,
+        age: 0.14,
+        duration: 0.75,
+      };
+      const knightRelics = Math.max(
+        8,
+        Math.ceil((8 + this.state.stage * 0.75) * (1 + this.getArtifactEffect('relicBonus')))
+      );
+      this.state.relics += knightRelics;
+      this.state.totalRelicsEarned += knightRelics;
+      this.checkMilestones(false);
+      this.spawnEncounter(false);
+      this.showBanner(
+        'ROARING KNIGHT DEFEATED',
+        `The Black Knife Shattered! +${formatNumber(knightRelics)} Boss Relics`,
+        '#cbd5e1',
+        2.8
+      );
+      this.saveState();
+      this.markUiDirty();
+      return;
+    }
+
+    // Above Stage 100 + killing an enemy with Crimson Moon Katana -> The Roaring Knight bursts out of a Black Explosion!
+    if (killedWithCrimsonKatanaTrigger) {
+      this.summonRoaringKnightFromBlackExplosion(killX, killY);
+      this.checkMilestones(false);
+      this.saveState();
+      this.markUiDirty();
+      return;
+    }
 
     // Defeating the Deltarune Roaring Titan seals the Dark Fountain and drops massive Boss Relics!
     if (slain.isRoaringTitan) {
@@ -3536,9 +3898,12 @@ export class GameEngine {
 
   public devSetStage(targetStage: number, spawnBossImmediately = false): void {
     sound.stopDarkFountainOpenAudio();
+    sound.stopRoaringKnightMusic();
     const cleanStage = Math.max(1, Math.min(99999, Math.floor(targetStage || 1)));
     this.darkFountain.active = false;
     this.darkFountain.openTimer = 0;
+    this.roaringKnightClones = [];
+    this.blackExplosion.active = false;
     this.groundCrack = null;
     this.state.stage = cleanStage;
     if (cleanStage > this.state.highestStage) {
@@ -3719,6 +4084,10 @@ export class GameEngine {
     this.echoQueue = [];
     this.groundCrack = null;
     this.darkFountain = { active: false, x: 450, y: 385, openTimer: 0, age: 0 };
+    this.roaringKnightClones = [];
+    this.blackExplosion = { active: false, x: 450, y: 250, age: 0, duration: 0.95 };
+    sound.stopDarkFountainOpenAudio();
+    sound.stopRoaringKnightMusic();
     this.activeBoons = { gold_frenzy: 0, shadow_clone: 0, overcharge: 0 };
     sound.playPrestige();
     this.spawnEncounter(false);
@@ -3807,6 +4176,73 @@ export class GameEngine {
       m.inAir = false;
       m.recoilX *= 0.88;
       m.recoilY *= 0.88;
+      return;
+    }
+
+    // The Roaring Knight (Deltarune Ch. 3): levitates ominously & performs swift phantom Black-Knife dashes!
+    if (m.isRoaringKnight) {
+      const r = this.arena.monsterRadius * m.scale;
+      const minX = Math.max(162, r * 1.16);
+      const maxX = Math.max(minX + 60, this.arena.width - Math.max(128, r * 0.92));
+      const ceilingY = Math.max(138, this.arena.height * 0.23);
+      const skyLowY = Math.max(ceilingY + 48, this.arena.groundY - 104);
+      const skyMidY = (ceilingY + skyLowY) * 0.5;
+      const enrage = m.hp < m.maxHp * 0.5 ? 1.32 : 1.0;
+
+      if (m.stunTimer > 0) {
+        m.vx *= Math.pow(0.04, dt);
+        m.vy *= Math.pow(0.04, dt);
+        m.x = Math.max(minX, Math.min(maxX, m.x));
+        m.y = Math.max(ceilingY, Math.min(skyLowY, m.y));
+        return;
+      }
+
+      m.inAir = true;
+      m.jumpCooldown -= dt;
+      if (m.jumpCooldown <= 0) {
+        m.jumpCooldown = (0.78 + Math.random() * 0.52) / enrage;
+        const centerBias = (this.arena.width * 0.5 - m.x) / Math.max(1, this.arena.width * 0.5);
+        const dir =
+          Math.abs(centerBias) > 0.45
+            ? Math.sign(centerBias)
+            : Math.random() < 0.62
+              ? -(Math.sign(m.vx) || 1)
+              : Math.sign(m.vx) || 1;
+        const dashSpeed = (295 + Math.random() * 165) * enrage;
+        m.vx = dir * dashSpeed;
+        const targetAlt = ceilingY + Math.random() * Math.max(24, skyLowY - ceilingY);
+        m.vy = (targetAlt - m.y) * 2.1;
+        m.squash = -0.08;
+      }
+
+      // Smooth glide drag + eerie floating oscillation between Black-Knife dashes
+      m.vx *= Math.pow(0.32, dt);
+      if (Math.abs(m.vx) < 72) {
+        m.vx = (m.vx >= 0 ? 1 : -1) * 72;
+      }
+      const hoverForce =
+        (skyMidY - m.y) * 2.2 + Math.sin(performance.now() * 0.0052 + m.seed) * 145;
+      m.vy += hoverForce * dt;
+      m.vy *= Math.pow(0.28, dt);
+
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+
+      if (m.x <= minX) {
+        m.x = minX;
+        m.vx = Math.abs(m.vx) * 0.95 + 65;
+      } else if (m.x >= maxX) {
+        m.x = maxX;
+        m.vx = -Math.abs(m.vx) * 0.95 - 65;
+      }
+
+      if (m.y < ceilingY) {
+        m.y = ceilingY;
+        if (m.vy < 0) m.vy = Math.abs(m.vy) * 0.5 + 35;
+      } else if (m.y > skyLowY) {
+        m.y = skyLowY;
+        if (m.vy > 0) m.vy = -Math.abs(m.vy) * 0.5 - 45;
+      }
       return;
     }
 
@@ -4107,6 +4543,7 @@ export class GameEngine {
         } else if (
           this.state.equippedSwordId === 'zenith' &&
           !this.darkFountain.active &&
+          !this.isRoaringKnightActive() &&
           this.cursorY >= this.arena.groundY - 26 &&
           this.cursorX >= 36 &&
           this.cursorX <= this.arena.width - 36
@@ -4123,6 +4560,55 @@ export class GameEngine {
     }
     if (this.groundCrack) {
       this.groundCrack.age += rawDt;
+    }
+    if (this.blackExplosion.active) {
+      this.blackExplosion.age += rawDt;
+      if (this.blackExplosion.age >= this.blackExplosion.duration) {
+        this.blackExplosion.active = false;
+      }
+    }
+    // Update & emit The Roaring Knight's iconic Deltarune Chapter 3 Dark Clone Trail!
+    for (let i = this.roaringKnightClones.length - 1; i >= 0; i--) {
+      const cl = this.roaringKnightClones[i];
+      cl.age += rawDt;
+      cl.x += cl.vx * rawDt;
+      cl.y += cl.vy * rawDt;
+      if (cl.age >= cl.maxAge) {
+        this.roaringKnightClones.splice(i, 1);
+      }
+    }
+    const activeKnight = this.monsters.find((m) => m && m.hp > 0 && m.isRoaringKnight);
+    if (activeKnight) {
+      const kSpeed = Math.hypot(activeKnight.vx, activeKnight.vy);
+      const cloneInterval = kSpeed > 220 ? 0.028 : 0.044;
+      this.knightCloneAccum += rawDt;
+      if (this.knightCloneAccum >= cloneInterval) {
+        this.knightCloneAccum = 0;
+        if (this.roaringKnightClones.length >= 14) {
+          this.roaringKnightClones.pop();
+        }
+        // Dark clones peel off behind the Knight's dash path AND billow rightward/upward behind its cape & blade!
+        const driftVx =
+          kSpeed > 180
+            ? -activeKnight.vx * 0.22 + 42
+            : 76 + Math.sin(performance.now() * 0.008) * 18;
+        const driftVy =
+          kSpeed > 180
+            ? -activeKnight.vy * 0.18 - 14
+            : -20 + Math.cos(performance.now() * 0.006) * 12;
+        const lean = Math.max(-0.14, Math.min(0.14, activeKnight.vx * 0.00028));
+        this.roaringKnightClones.unshift({
+          x: activeKnight.x + activeKnight.recoilX,
+          y: activeKnight.y + activeKnight.recoilY,
+          vx: driftVx,
+          vy: driftVy,
+          scale: activeKnight.scale,
+          squash: activeKnight.squash,
+          lean,
+          age: 0,
+          maxAge: 0.52,
+        });
+      }
     }
     if (this.darkFountain.active) {
       const prevAge = this.darkFountain.age;
@@ -4431,16 +4917,28 @@ export class GameEngine {
       }
     }
 
-    // 9. Deflectable Boss Orbs / Titan Dark Projectile Barrages (Sword Parry) & Falling Star Caches!
+    // 9. Deflectable Boss Orbs / Titan & Roaring Knight Projectile Barrages (Sword Parry) & Falling Star Caches!
     if (
       this.monsters.length > 0 &&
       this.monsters[0].isBoss &&
       (this.bossTimer > 1.5 ||
+        Boolean(this.monsters[0].isRoaringKnight) ||
         (this.monsters[0].isRoaringTitan && this.darkFountain.age > 5.85))
     ) {
       this.bossOrbCooldown -= clampedDt;
       const boss = this.monsters[0];
-      if (boss.isRoaringTitan) {
+      if (boss.isRoaringKnight) {
+        if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 30) {
+          const enraged = boss.hp < boss.maxHp * 0.5;
+          this.bossOrbCooldown = enraged
+            ? 0.21 + Math.random() * 0.1
+            : 0.28 + Math.random() * 0.13;
+          const volleyCount = enraged
+            ? 5 + Math.floor(Math.random() * 3)
+            : 4 + Math.floor(Math.random() * 3);
+          this.spawnKnightGrayProjectileVolley(boss, volleyCount, false);
+        }
+      } else if (boss.isRoaringTitan) {
         if (this.bossOrbCooldown <= 0 && this.bossOrbs.length < 26) {
           const enraged = boss.hp < boss.maxHp * 0.5;
           this.bossOrbCooldown = enraged
@@ -4498,13 +4996,22 @@ export class GameEngine {
 
         const hitRadius = this.arena.monsterRadius * boss.scale * 0.72 + orb.radius;
         if (Math.hypot(orb.x - boss.x, orb.y - boss.y) <= hitRadius) {
-          const parryMult = boss.isRoaringTitan ? 3.5 : 15;
+          const parryMult = boss.isRoaringKnight ? 2.6 : boss.isRoaringTitan ? 3.5 : 15;
           const parryDmg = Math.max(
             10,
             Math.round(this.getSlashDamage() * parryMult * this.getCritMultiplier())
           );
-          this.shakeIntensity = Math.max(this.shakeIntensity, boss.isRoaringTitan ? 9 : 15);
-          this.spawnDeathExplosion(orb.x, orb.y, '#38bdf8', '#fde047', 18);
+          this.shakeIntensity = Math.max(
+            this.shakeIntensity,
+            boss.isRoaringTitan || boss.isRoaringKnight ? 9 : 15
+          );
+          this.spawnDeathExplosion(
+            orb.x,
+            orb.y,
+            orb.isGrayKnightProjectile ? '#cbd5e1' : '#38bdf8',
+            orb.isGrayKnightProjectile ? '#64748b' : '#fde047',
+            18
+          );
           this.bossOrbs.splice(i, 1);
           this.applyDamageToMonster(parryDmg, boss.x, boss.y, true, false, 0, true, true, boss);
         }

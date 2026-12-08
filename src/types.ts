@@ -149,7 +149,8 @@ export type BossArchetype =
   | 'colossus'
   | 'seraph'
   | 'mimic'
-  | 'roaring_titan';
+  | 'roaring_titan'
+  | 'roaring_knight';
 
 export interface BiomeDef {
   id: string;
@@ -218,6 +219,8 @@ export interface MonsterInstance {
   spawnAnim: number; // 0 -> 1 entrance pop
   armorStagesBroken: number; // 0..3 for 75%, 50%, 25% Boss Armor Break loot bursts!
   isRoaringTitan?: boolean;
+  isRoaringKnight?: boolean;
+  taggedByCrimsonKatana?: boolean;
   isChampion?: boolean;
   burnTimer?: number;
   burnDps?: number;
@@ -240,6 +243,26 @@ export interface DarkFountainState {
   age: number;
 }
 
+export interface RoaringKnightClone {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  scale: number;
+  squash: number;
+  lean: number;
+  age: number;
+  maxAge: number;
+}
+
+export interface BlackExplosionState {
+  active: boolean;
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+}
+
 export interface BossOrb {
   x: number;
   y: number;
@@ -251,6 +274,7 @@ export interface BossOrb {
   parried: boolean;
   age: number;
   isDarkProjectile?: boolean;
+  isGrayKnightProjectile?: boolean;
   swayPhase?: number;
 }
 

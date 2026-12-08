@@ -1243,6 +1243,7 @@ export class GameEngine {
       isMajorBoss: true,
       isMimic: false,
       isRoaringTitan: true,
+      spawnStage: stage,
       primaryColor: '#05050a',
       secondaryColor: '#cbd5e1',
       eyeColor: '#ffffff',
@@ -2732,7 +2733,7 @@ export class GameEngine {
     const goalY = Math.max(74, Math.min(this.arena.groundY - 54, targetCenterY - 8 + bob));
 
     const distToGoal = Math.hypot(goalX - g.x, goalY - g.y);
-    const rushLerp = Math.min(1, dt * 12.5);
+    const rushLerp = Math.min(1, dt * (target.isRoaringKnight ? 18.5 : 12.5));
     g.x += (goalX - g.x) * rushLerp;
     g.y += (goalY - g.y) * rushLerp;
     g.facingDir = target.x >= g.x ? 1 : -1;
@@ -3140,7 +3141,7 @@ export class GameEngine {
       Math.ceil(getMonsterBaseGold(baseHp, stage) * this.getGoldMultiplier() * 26)
     );
 
-    const scale = 1.26;
+    const scale = 0.72;
     const launchDir = spawnX > this.arena.width * 0.5 ? -1 : 1;
 
     const knightUnit: MonsterInstance = {
@@ -3149,10 +3150,10 @@ export class GameEngine {
       archetype: 'roaring_knight',
       x: spawnX,
       y: spawnY,
-      vx: launchDir * 240,
-      vy: -45,
+      vx: launchDir * 480,
+      vy: -115,
       inAir: true,
-      jumpCooldown: 0.85,
+      jumpCooldown: 0.36,
       crouchTimer: 0,
       usedMidAirHop: false,
       hp: knightMaxHp,
@@ -3162,6 +3163,7 @@ export class GameEngine {
       isMajorBoss: true,
       isMimic: false,
       isRoaringKnight: true,
+      spawnStage: stage,
       primaryColor: '#030307',
       secondaryColor: '#94a3b8',
       eyeColor: '#ffffff',
@@ -3216,18 +3218,18 @@ export class GameEngine {
     this.knightVolleyParity = (this.knightVolleyParity + 1) % 3;
 
     const bladeOrigin = {
-      x: Math.max(36, Math.min(this.arena.width - 36, boss.x - 42)),
-      y: Math.max(64, Math.min(this.arena.groundY - 36, boss.y + 6)),
+      x: Math.max(36, Math.min(this.arena.width - 36, boss.x - 26)),
+      y: Math.max(64, Math.min(this.arena.groundY - 36, boss.y + 4)),
     };
     const latestClone = this.roaringKnightClones[0];
     const cloneOrigin = latestClone
       ? {
-          x: Math.max(36, Math.min(this.arena.width - 36, latestClone.x + 24)),
+          x: Math.max(36, Math.min(this.arena.width - 36, latestClone.x + 16)),
           y: Math.max(64, Math.min(this.arena.groundY - 36, latestClone.y)),
         }
       : {
-          x: Math.max(36, Math.min(this.arena.width - 36, boss.x + 48)),
-          y: Math.max(64, Math.min(this.arena.groundY - 36, boss.y - 16)),
+          x: Math.max(36, Math.min(this.arena.width - 36, boss.x + 30)),
+          y: Math.max(64, Math.min(this.arena.groundY - 36, boss.y - 12)),
         };
     const skyOrigin = {
       x: this.arena.width * (0.14 + Math.random() * 0.72),
@@ -3299,6 +3301,14 @@ export class GameEngine {
         swayPhase: Math.random() * Math.PI * 2,
       });
     }
+  }
+
+  public getSecretBossRelicDrop(round = this.state.stage, isRoaringKnight = false): number {
+    const cleanRound = Math.max(1, Math.floor(round));
+    const baseRoundRelics =
+      cleanRound * 1.4 + Math.pow(cleanRound, 1.52) * (isRoaringKnight ? 0.72 : 0.65);
+    const relicMult = 1 + this.getArtifactEffect('relicBonus');
+    return Math.max(5, Math.ceil(baseRoundRelics * relicMult));
   }
 
   private onMonsterSlain(
@@ -3391,7 +3401,7 @@ export class GameEngine {
             : 4;
     this.spawnCoins(killX, killY, slain.goldReward, coinCount);
 
-    // Defeating The Roaring Knight stops BlackKnifeTobyFox.m4a, drops Boss Relics, and resumes the hunt!
+    // Defeating The Roaring Knight stops BlackKnifeTobyFox.m4a, drops round-scaled Boss Relics, and resumes the hunt!
     if (slain.isRoaringKnight) {
       sound.stopRoaringKnightMusic();
       sound.playRoaringKnightDefeat();
@@ -3404,17 +3414,15 @@ export class GameEngine {
         age: 0.14,
         duration: 0.75,
       };
-      const knightRelics = Math.max(
-        8,
-        Math.ceil((8 + this.state.stage * 0.75) * (1 + this.getArtifactEffect('relicBonus')))
-      );
+      const roundNum = slain.spawnStage ?? this.state.stage;
+      const knightRelics = this.getSecretBossRelicDrop(roundNum, true);
       this.state.relics += knightRelics;
       this.state.totalRelicsEarned += knightRelics;
       this.checkMilestones(false);
       this.spawnEncounter(false);
       this.showBanner(
         'ROARING KNIGHT DEFEATED',
-        `The Black Knife Shattered! +${formatNumber(knightRelics)} Boss Relics`,
+        `Stage ${roundNum} Black Knife Shattered! +${formatNumber(knightRelics)} Boss Relics`,
         '#cbd5e1',
         2.8
       );
@@ -3432,15 +3440,13 @@ export class GameEngine {
       return;
     }
 
-    // Defeating the Deltarune Roaring Titan seals the Dark Fountain and drops massive Boss Relics!
+    // Defeating the Deltarune Roaring Titan seals the Dark Fountain and drops round-scaled Boss Relics!
     if (slain.isRoaringTitan) {
       this.darkFountain.active = false;
       this.darkFountain.openTimer = 0;
       this.groundCrack = null;
-      const titanRelics = Math.max(
-        5,
-        Math.ceil((5 + this.state.stage * 0.6) * (1 + this.getArtifactEffect('relicBonus')))
-      );
+      const roundNum = slain.spawnStage ?? this.state.stage;
+      const titanRelics = this.getSecretBossRelicDrop(roundNum, false);
       this.state.relics += titanRelics;
       this.state.totalRelicsEarned += titanRelics;
       this.spawnTitanRoarShockwaves(killX, Math.max(120, this.arena.groundY - 250), 3, 0);
@@ -3449,7 +3455,7 @@ export class GameEngine {
       this.spawnEncounter(false);
       this.showBanner(
         'DARK FOUNTAIN SEALED',
-        `The Titan Fell! +${formatNumber(titanRelics)} Boss Relics`,
+        `Stage ${roundNum} Titan Fell! +${formatNumber(titanRelics)} Boss Relics`,
         '#aef7cf',
         2.8
       );
@@ -4179,15 +4185,15 @@ export class GameEngine {
       return;
     }
 
-    // The Roaring Knight (Deltarune Ch. 3): levitates ominously & performs swift phantom Black-Knife dashes!
+    // The Roaring Knight (Deltarune Ch. 3): smaller, nimble swordsman darting & dashing rapidly across the sky!
     if (m.isRoaringKnight) {
       const r = this.arena.monsterRadius * m.scale;
-      const minX = Math.max(162, r * 1.16);
-      const maxX = Math.max(minX + 60, this.arena.width - Math.max(128, r * 0.92));
-      const ceilingY = Math.max(138, this.arena.height * 0.23);
-      const skyLowY = Math.max(ceilingY + 48, this.arena.groundY - 104);
+      const minX = Math.max(106, r * 1.15);
+      const maxX = Math.max(minX + 60, this.arena.width - Math.max(88, r * 0.94));
+      const ceilingY = Math.max(122, this.arena.height * 0.19);
+      const skyLowY = Math.max(ceilingY + 64, this.arena.groundY - 78);
       const skyMidY = (ceilingY + skyLowY) * 0.5;
-      const enrage = m.hp < m.maxHp * 0.5 ? 1.32 : 1.0;
+      const enrage = m.hp < m.maxHp * 0.5 ? 1.35 : 1.0;
 
       if (m.stunTimer > 0) {
         m.vx *= Math.pow(0.04, dt);
@@ -4200,48 +4206,49 @@ export class GameEngine {
       m.inAir = true;
       m.jumpCooldown -= dt;
       if (m.jumpCooldown <= 0) {
-        m.jumpCooldown = (0.78 + Math.random() * 0.52) / enrage;
+        m.jumpCooldown = (0.36 + Math.random() * 0.26) / enrage;
         const centerBias = (this.arena.width * 0.5 - m.x) / Math.max(1, this.arena.width * 0.5);
         const dir =
-          Math.abs(centerBias) > 0.45
+          Math.abs(centerBias) > 0.42
             ? Math.sign(centerBias)
-            : Math.random() < 0.62
+            : Math.random() < 0.65
               ? -(Math.sign(m.vx) || 1)
               : Math.sign(m.vx) || 1;
-        const dashSpeed = (295 + Math.random() * 165) * enrage;
+        const dashSpeed = (560 + Math.random() * 250) * enrage;
         m.vx = dir * dashSpeed;
         const targetAlt = ceilingY + Math.random() * Math.max(24, skyLowY - ceilingY);
-        m.vy = (targetAlt - m.y) * 2.1;
-        m.squash = -0.08;
+        m.vy = (targetAlt - m.y) * 4.4 + (Math.random() - 0.5) * 240;
+        m.squash = -0.09;
       }
 
-      // Smooth glide drag + eerie floating oscillation between Black-Knife dashes
-      m.vx *= Math.pow(0.32, dt);
-      if (Math.abs(m.vx) < 72) {
-        m.vx = (m.vx >= 0 ? 1 : -1) * 72;
+      // Fast agile glide between Black-Knife dashes + swift vertical weaving!
+      m.vx *= Math.pow(0.58, dt);
+      const minCruise = 245 * enrage;
+      if (Math.abs(m.vx) < minCruise) {
+        m.vx = (m.vx >= 0 ? 1 : -1) * minCruise;
       }
       const hoverForce =
-        (skyMidY - m.y) * 2.2 + Math.sin(performance.now() * 0.0052 + m.seed) * 145;
+        (skyMidY - m.y) * 3.1 + Math.sin(performance.now() * 0.0085 + m.seed) * 240;
       m.vy += hoverForce * dt;
-      m.vy *= Math.pow(0.28, dt);
+      m.vy *= Math.pow(0.42, dt);
 
       m.x += m.vx * dt;
       m.y += m.vy * dt;
 
       if (m.x <= minX) {
         m.x = minX;
-        m.vx = Math.abs(m.vx) * 0.95 + 65;
+        m.vx = Math.abs(m.vx) * 0.96 + 140;
       } else if (m.x >= maxX) {
         m.x = maxX;
-        m.vx = -Math.abs(m.vx) * 0.95 - 65;
+        m.vx = -Math.abs(m.vx) * 0.96 - 140;
       }
 
       if (m.y < ceilingY) {
         m.y = ceilingY;
-        if (m.vy < 0) m.vy = Math.abs(m.vy) * 0.5 + 35;
+        if (m.vy < 0) m.vy = Math.abs(m.vy) * 0.65 + 75;
       } else if (m.y > skyLowY) {
         m.y = skyLowY;
-        if (m.vy > 0) m.vy = -Math.abs(m.vy) * 0.5 - 45;
+        if (m.vy > 0) m.vy = -Math.abs(m.vy) * 0.65 - 85;
       }
       return;
     }
@@ -4580,23 +4587,23 @@ export class GameEngine {
     const activeKnight = this.monsters.find((m) => m && m.hp > 0 && m.isRoaringKnight);
     if (activeKnight) {
       const kSpeed = Math.hypot(activeKnight.vx, activeKnight.vy);
-      const cloneInterval = kSpeed > 220 ? 0.028 : 0.044;
+      const cloneInterval = kSpeed > 340 ? 0.021 : 0.033;
       this.knightCloneAccum += rawDt;
       if (this.knightCloneAccum >= cloneInterval) {
         this.knightCloneAccum = 0;
-        if (this.roaringKnightClones.length >= 14) {
+        if (this.roaringKnightClones.length >= 16) {
           this.roaringKnightClones.pop();
         }
-        // Dark clones peel off behind the Knight's dash path AND billow rightward/upward behind its cape & blade!
+        // Dark clones peel off behind the Knight's fast dash path AND billow rightward/upward behind its cape!
         const driftVx =
-          kSpeed > 180
-            ? -activeKnight.vx * 0.22 + 42
-            : 76 + Math.sin(performance.now() * 0.008) * 18;
+          kSpeed > 200
+            ? -activeKnight.vx * 0.16 + 44
+            : 84 + Math.sin(performance.now() * 0.008) * 18;
         const driftVy =
-          kSpeed > 180
-            ? -activeKnight.vy * 0.18 - 14
+          kSpeed > 200
+            ? -activeKnight.vy * 0.15 - 14
             : -20 + Math.cos(performance.now() * 0.006) * 12;
-        const lean = Math.max(-0.14, Math.min(0.14, activeKnight.vx * 0.00028));
+        const lean = Math.max(-0.16, Math.min(0.16, activeKnight.vx * 0.00024));
         this.roaringKnightClones.unshift({
           x: activeKnight.x + activeKnight.recoilX,
           y: activeKnight.y + activeKnight.recoilY,
@@ -4606,7 +4613,7 @@ export class GameEngine {
           squash: activeKnight.squash,
           lean,
           age: 0,
-          maxAge: 0.52,
+          maxAge: 0.46,
         });
       }
     }

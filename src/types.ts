@@ -220,6 +220,7 @@ export interface MonsterInstance {
   armorStagesBroken: number; // 0..3 for 75%, 50%, 25% Boss Armor Break loot bursts!
   isRoaringTitan?: boolean;
   isRoaringKnight?: boolean;
+  spawnStage?: number;
   taggedByCrimsonKatana?: boolean;
   isChampion?: boolean;
   burnTimer?: number;
